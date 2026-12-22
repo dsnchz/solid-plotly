@@ -1,0 +1,162 @@
+# @dschz/solid-plotly — agent cheatsheet
+
+Plotly.js (v4.2+) as a SolidJS 2.0 component. Solid 2.0 only: solid-js@^2.0.0 with @solidjs/web
+on the same version. For Solid 1.x or Plotly.js 3 use the 0.1.x line.
+
+```bash
+npm install @dschz/solid-plotly plotly.js-dist-min solid-js @solidjs/web
+```
+
+```tsx
+import { createPlotComponent, type PlotlyData } from "@dschz/solid-plotly";
+import Plotly from "plotly.js-dist-min";
+
+// Once, at module level. The package exports no <Plot> of its own: you bind it to a Plotly.js.
+const Plot = createPlotComponent(Plotly);
+
+const data: PlotlyData[] = [{ type: "scatter", mode: "lines", x: [1, 2, 3], y: [2, 6, 3] }];
+
+<Plot data={data} layout={{ title: { text: "Sales" } }} style={{ width: "100%", height: "400px" }} />;
+```
+
+## The factory
+
+| Call                                                      | Plotly.js is loaded                                              |
+| --------------------------------------------------------- | ---------------------------------------------------------------- |
+| `createPlotComponent(Plotly)`                             | With your bundle (about 4.8 MB minified for `plotly.js-dist-min`) |
+| `createPlotComponent(() => import("plotly.js-dist-min"))` | On demand: when the first plot draws, once per factory, never on the server |
+
+- Takes any Plotly.js 4 module with `newPlot`, `react`, `relayout` and `purge`: the full bundles
+  or a partial one (`plotly.js-basic-dist-min`, `-cartesian-`, `-finance-`, `-geo-`, `-gl2d-`,
+  `-gl3d-`, `-map-`, `-strict-`).
+- `plotly.js-dist-min` is a peer dependency whichever bundle draws: the types come from it. The
+  partial bundles ship none; declare yours with them:
+  `declare module "plotly.js-basic-dist-min" { import Plotly from "plotly.js-dist-min"; export default Plotly; }`
+- Call the factory once per bundle, outside components, and reuse the component it returns.
+
+## Props
+
+| Prop            | Type                        | Default                                             |
+| --------------- | --------------------------- | --------------------------------------------------- |
+| `data`          | `PlotlyData[]`              | required: the traces                                |
+| `layout`        | `PlotlyLayout`              | `{}`                                                |
+| `config`        | `PlotlyConfig`              | `{}`                                                |
+| `frames`        | `PlotlyFrame[]`             | -                                                   |
+| `useResize`     | `boolean`                   | `true`: sets `layout.autosize` and `config.responsive` |
+| `id`            | `string`                    | `"solid-plotly"`: give each plot on a page its own  |
+| `class`         | `string`                    | -                                                   |
+| `style`         | `JSX.CSSProperties`         | `{ position: "relative", display: "inline-block" }`; yours replaces it |
+| `ref`           | `JSX.Ref<HTMLDivElement>`   | the container: a variable, a callback, or an array  |
+| `onInitialized` | `(figure, element) => void` | the plot was drawn for the first time               |
+| `onUpdate`      | `(figure, element) => void` | the figure changed: by a prop, or by Plotly.js (zoom, pan, legend click, animation) |
+| `onPurge`       | `(figure, element) => void` | unmounting; the plot is purged right after          |
+| `onResize`      | `() => void`                | Plotly.js resized the plot to its container         |
+| `onError`       | `(error: Error) => void`    | Plotly.js failed to load, draw or update            |
+
+`figure` is `{ data, layout, frames }` as Plotly.js holds them (`PlotlyFigure`); `element` is the
+plot's element (`PlotlyHTMLElement`), the handle for imperative Plotly.js calls
+(`Plotly.downloadImage(element, ...)`, `Plotly.animate(element, ...)`).
+
+## Core conventions
+
+- Sizing: with `useResize` (the default) the plot fills its container, so size the container with
+  `style` or `class` (`style={{ width: "100%", height: "400px" }}`). The default container has no
+  size of its own and gets Plotly.js's 700×450. A fixed `layout.width`/`height` wins on that axis.
+- Updates are in place, never a second `newPlot`. A changed `data`, `layout`, `config` or `frames`
+  is one `Plotly.react` with all current props, then `onUpdate`. A change of nothing but x/y axis
+  `range`/`autorange` is a `Plotly.relayout` of those keys (`onUpdate` fires, `onRelayout` and
+  `onReact` do not).
+- `layout` and `config` are compared by content: an inline object (`layout={{ ... }}`) costs
+  nothing while it says the same. `data` and `frames` are compared by identity: pass a new array,
+  with new `x`/`y` arrays for the traces that changed. Arrays mutated in place are not redrawn.
+- Plotly.js draws a copy of `layout`; the object you pass is never written to. A layout that says
+  what the last one said keeps what the user did to the plot (a zoom survives new `data`). A
+  layout that says something else is drawn as written: the zoom goes unless `layout.uirevision`
+  keeps it.
+- To follow the user's zoom, keep `onUpdate`'s figure:
+  `onUpdate={(figure) => setLayout(figure.layout)}`. Handing that layout back as the prop is
+  recognised and draws nothing.
+- Draws are paced: the first change draws at once, then one draw per animation frame at most (the
+  latest props win). A plot that is not displayed (`display: none` above it) is not drawn until it
+  is shown. In tests with fake timers, advance a frame (`vi.advanceTimersToNextFrame()`).
+- Writes reach the plot on the next microtask (Solid 2.0): in tests call `flush()` after a setter.
+- A store passed as a prop is read outside tracking: wrap it, `data={deep(state.traces)}`. Keep long
+  series in typed arrays or a signal.
+- Frequent data updates: `layout.transition: { duration: 0 }` makes them cheaper.
+- Components run once (Solid): read reactive values in JSX props or in computations.
+
+## Events
+
+Every Plotly.js event has a handler prop named after it (`plotly_legendclick` → `onLegendClick`),
+which receives the event's payload. Import payload types from `plotly.js-dist-min`
+(`PlotMouseEvent`, `PlotSelectionEvent`, `PlotRelayoutEvent`, ...).
+
+`onClick`, `onDoubleClick`, `onHover`, `onUnhover`, `onBeforeHover`, `onSelected`, `onSelecting`,
+`onDeselect`, `onRelayout`, `onRelayouting`, `onRestyle`, `onReact`, `onRedraw`, `onAutoSize`,
+`onLegendClick`, `onLegendDoubleClick`, `onLegendTitleClick`, `onLegendTitleDoubleClick`,
+`onClickAnnotation`, `onButtonClicked`, `onSliderChange`, `onSliderStart`, `onSliderEnd`,
+`onSunburstClick`, `onTreemapClick`, `onIcicleClick`, `onBeforePlot`, `onAfterPlot`, `onFramework`,
+`onWebGlContextLost`, `onAnimating`, `onAnimatingFrame`, `onAnimated`, `onAnimationInterrupted`,
+`onTransitioning`, `onTransitioned`, `onTransitionInterrupted`, `onBeforeExport`, `onAfterExport`,
+`onExportFail`, `onEvent`.
+
+- Returning `false` from `onBeforePlot`, `onBeforeHover`, the legend click handlers or the
+  drill-down click handlers cancels what Plotly.js would do next.
+- Listeners are attached after the first draw: `onBeforePlot`/`onAfterPlot` report redraws; use
+  `onInitialized` for the first one. `onBeforePlot` receives one array, `[data, layout, config]`
+  (`BeforePlotArguments`).
+- Handlers may change or come and go after mount; the plot is not redrawn for it. Signals read in a
+  handler are read once, untracked.
+- There is no `plotly_update` prop: `onUpdate` reports it, with every other change to the figure.
+  A resize is not an update: `onResize` reports it.
+
+## Async data and errors
+
+```tsx
+const data = createMemo(() => fetchTraces(symbol())); // returns a Promise: no createResource
+
+<Errored fallback={(error, reset) => <button onClick={reset}>Retry ({String(error())})</button>}>
+  <Plot data={data()} layout={{ title: { text: symbol() } }} />
+</Errored>;
+```
+
+- While `data` first loads the plot's frame is drawn without traces (`onInitialized` fires for it,
+  `onUpdate` when the traces land). A refetch keeps the current traces until the new ones land.
+  A pending `layout`, `config` or `frames` delays the first draw.
+- A `<Loading>` around the plot does not show its fallback: the plot never suspends. For a fallback
+  instead of the empty frame, read the value outside:
+  `<Loading fallback={...}><Show when={data()}>{(d) => <Plot data={d()} />}</Show></Loading>`.
+- A rejected prop goes to the nearest `<Errored>`. So does a Plotly.js error, unless `onError` is
+  passed, which gets it instead and leaves the plot in place. With neither, Solid halts the app:
+  give every plot an `onError` or a boundary. `reset()` retries; the plot is kept meanwhile.
+
+## SSR
+
+The server renders the container div; the plot is drawn in it after hydration. Plotly.js cannot be
+imported on the server (it reads `self`), so use the loader form:
+`createPlotComponent(() => import("plotly.js-dist-min"))`. This works where the bundler resolves
+the `solid` export condition (SolidStart, `@solidjs/vite-plugin`). Elsewhere, and for the JSR
+package, the prebuilt build is browser-only: put the plot in its own module and load it with
+`clientOnly(() => import("./SalesPlot"))` from `@solidjs/web`.
+
+## Exports
+
+Function: `createPlotComponent`. Types: `PlotComponent`, `PlotProps`, `PlotlyModule`,
+`PlotlyLoader`, `PlotComponentEventHandlers`, `BeforePlotArguments`, `PlotlyData` (one trace),
+`PlotlyLayout`, `PlotlyConfig`, `PlotlyFrame`, `PlotlyFigure`. Everything else (`PlotMouseEvent`,
+`PlotlyHTMLElement`, `Layout`, ...) comes from `plotly.js-dist-min`.
+
+## Names that are not part of this API
+
+`<Plot>` or a default export from this package (create it with `createPlotComponent`),
+`createPlotlyComponent` and `react-plotly.js/factory` (react-plotly.js), a `revision` prop (pass
+new arrays or bump `layout.datarevision`), `useResizeHandler` (the prop is `useResize`),
+`divId`/`className`/`debug` props (`id`, `class`), `onPlotlyClick` or
+`on:plotly_click` (the prop is `onClick`), `Plots.resize` in a module you hand the factory (not
+needed), `@types/plotly.js` (Plotly.js 3 types: remove it), a `ResizeObserver` of your own around
+the plot (Plotly.js observes it), `onMount`/`Suspense`/`createResource`/`solid-js/web` (Solid 1;
+use `onSettled`/`Loading`/async `createMemo`/`@solidjs/web`).
+
+Docs: README.md in this package's repo (https://github.com/dsnchz/solid-plotly), live playground
+at https://dsnchz.github.io/solid-plotly/. Plotly.js reference at
+https://plotly.com/javascript/reference/ applies to `data`, `layout` and `config`.

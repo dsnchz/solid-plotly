@@ -17,6 +17,8 @@
 
 **[Open the live playground →](https://dsnchz.github.io/solid-plotly/)**
 
+Building with an AI agent? The package ships an [`llms.txt`](./llms.txt) cheatsheet (`node_modules/@dschz/solid-plotly/llms.txt`): a dense summary of the API, its conventions and the names that are not part of it.
+
 ## ✨ Features
 
 - ✅ Fully reactive SolidJS 2.0 wrapper around Plotly.js: `data`, `layout`, `config` and `frames` are props, and a change updates the plot in place
