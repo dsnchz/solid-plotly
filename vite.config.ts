@@ -1,7 +1,7 @@
+import solidPlugin from "@solidjs/vite-plugin";
 import tailwindcss from "@tailwindcss/vite";
 import path from "path";
 import { defineConfig as defineViteConfig, mergeConfig } from "vite";
-import solidPlugin from "vite-plugin-solid";
 import { configDefaults, defineConfig as defineVitestConfig } from "vitest/config";
 
 const TEST_EXCLUDES = [
@@ -9,11 +9,15 @@ const TEST_EXCLUDES = [
   "src/index.tsx",
   "playground",
   "server",
-  "scripts",
+  // The hydration lane has its own configs (vite.config.hydration*.ts).
+  "src/**/*.hydration*.test.{ts,tsx}",
 ];
-const COVERAGE_EXCLUDE = [...TEST_EXCLUDES, "**/*.test.{ts,tsx}"];
+const COVERAGE_EXCLUDE = [...TEST_EXCLUDES, "src/__tests__/**"];
 
-const viteConfig = defineViteConfig({
+const viteConfig = defineViteConfig(({ command, isPreview }) => ({
+  // `vite build` builds the playground, which GitHub Pages serves under /solid-plotly/, and
+  // `vite preview` serves that build the same way. (The library itself is built by tsdown, into dist.)
+  base: command === "build" || isPreview ? "/solid-plotly/" : "/",
   plugins: [tailwindcss(), solidPlugin()],
   server: {
     port: 3000,
@@ -23,30 +27,55 @@ const viteConfig = defineViteConfig({
   },
   build: {
     target: "esnext",
+    outDir: "playground/dist",
   },
   resolve: {
     conditions: ["development", "browser"],
     alias: {
-      "~": path.resolve(__dirname, "./src"),
+      "~": path.resolve(import.meta.dirname, "./src"),
     },
   },
-});
+}));
 
 const vitestConfig = defineVitestConfig({
   test: {
     globals: true,
-    environment: "jsdom",
-    setupFiles: ["./setupTests.ts"],
-    exclude: TEST_EXCLUDES,
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: "dom",
+          environment: "jsdom",
+          setupFiles: ["./setupTests.ts"],
+          exclude: [...TEST_EXCLUDES, "**/*.ssr.test.{ts,tsx}"],
+        },
+      },
+      {
+        // Server rendering: Node, the server builds of Solid, and SSR-compiled JSX.
+        extends: true,
+        resolve: { conditions: ["node"] },
+        test: {
+          name: "ssr",
+          environment: "node",
+          include: ["src/**/*.ssr.test.{ts,tsx}"],
+        },
+      },
+    ],
     coverage: {
-      all: true,
       provider: "istanbul",
+      include: ["src/**/*.{ts,tsx}"],
       exclude: COVERAGE_EXCLUDE,
+      // Every line, statement and function is covered. Branches stop short of 100%: Solid's
+      // compiler generates two for the container's JSX that istanbul maps onto the element and
+      // no test can reach. Every branch the library's own code has is covered.
       thresholds: {
-        "100": true,
+        lines: 100,
+        statements: 100,
+        functions: 100,
+        branches: 97,
       },
     },
   },
 });
 
-export default mergeConfig(viteConfig, vitestConfig);
+export default defineViteConfig((env) => mergeConfig(viteConfig(env), vitestConfig));

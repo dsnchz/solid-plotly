@@ -1,75 +1,60 @@
-import { createEffect, createSignal, onCleanup } from "solid-js";
+import { createEffect, createSignal } from "solid-js";
 
-import { type PlotlyLayout } from "../../src";
+import type { PlotlyData, PlotlyLayout } from "../../src";
 import { Plot } from "../components/Plot";
 
-export default function AnimationExample() {
+const FRAME_COUNT = 60;
+
+const LAYOUT: PlotlyLayout = {
+  width: 800,
+  height: 500,
+  title: { text: "Animation Example - Sine Wave" },
+  xaxis: {
+    title: { text: "X" },
+    range: [0, 5],
+  },
+  yaxis: {
+    title: { text: "Y" },
+    range: [-1, 1],
+  },
+  transition: {
+    duration: 300,
+    easing: "cubic-in-out",
+  },
+};
+
+// The wave at one frame of the animation.
+const waveAt = (frameIndex: number): PlotlyData => {
+  const t = frameIndex * 0.1;
+  const x = Array.from({ length: 50 }, (_, i) => i * 0.1);
+  const y = x.map((val) => Math.sin(val + t) * Math.exp(-val * 0.1));
+  return {
+    x,
+    y,
+    type: "scatter",
+    mode: "lines",
+    line: { color: "blue", width: 3 },
+    name: "Animated Wave",
+  };
+};
+
+export const AnimationExample = () => {
   const [isAnimating, setIsAnimating] = createSignal(false);
   const [currentFrame, setCurrentFrame] = createSignal(0);
   const [animationSpeed, setAnimationSpeed] = createSignal(500);
 
-  // Generate data for different frames
-  const generateFrameData = (frameIndex: number) => {
-    const t = frameIndex * 0.1;
-    const x = Array.from({ length: 50 }, (_, i) => i * 0.1);
-    const y = x.map((val) => Math.sin(val + t) * Math.exp(-val * 0.1));
-    return { x, y };
-  };
-
-  const [layout] = createSignal<PlotlyLayout>({
-    width: 800,
-    height: 500,
-    title: { text: "Animation Example - Sine Wave" },
-    xaxis: {
-      title: { text: "X" },
-      range: [0, 5],
+  // Steps through the frames while the animation runs.
+  createEffect(
+    () => (isAnimating() ? animationSpeed() : undefined),
+    (speed) => {
+      if (speed === undefined) return;
+      const interval = setInterval(
+        () => setCurrentFrame((frame) => (frame + 1) % FRAME_COUNT),
+        speed,
+      );
+      return () => clearInterval(interval);
     },
-    yaxis: {
-      title: { text: "Y" },
-      range: [-1, 1],
-    },
-    transition: {
-      duration: 300,
-      easing: "cubic-in-out",
-    },
-  });
-
-  // Animation frames
-  const frames = Array.from({ length: 60 }, (_, i) => ({
-    name: i.toString(),
-    data: [
-      {
-        ...generateFrameData(i),
-        type: "scatter" as const,
-        mode: "lines" as const,
-        line: { color: "blue", width: 3 },
-        name: "Animated Wave",
-      },
-    ],
-    group: "main",
-    traces: [0],
-    baseframe: undefined,
-    layout: {},
-  }));
-
-  // Animation effect
-  createEffect(() => {
-    if (!isAnimating()) return;
-
-    const interval = setInterval(() => {
-      setCurrentFrame((prev) => (prev + 1) % frames.length);
-    }, animationSpeed());
-
-    onCleanup(() => clearInterval(interval));
-  });
-
-  const startAnimation = () => {
-    setIsAnimating(true);
-  };
-
-  const stopAnimation = () => {
-    setIsAnimating(false);
-  };
+  );
 
   const resetAnimation = () => {
     setIsAnimating(false);
@@ -88,7 +73,7 @@ export default function AnimationExample() {
 
         <div class="flex flex-wrap gap-4 items-center">
           <button
-            onClick={startAnimation}
+            onClick={() => setIsAnimating(true)}
             disabled={isAnimating()}
             class="px-4 py-2 bg-green-600 hover:bg-green-700 disabled:bg-gray-400 text-white rounded"
           >
@@ -96,7 +81,7 @@ export default function AnimationExample() {
           </button>
 
           <button
-            onClick={stopAnimation}
+            onClick={() => setIsAnimating(false)}
             disabled={!isAnimating()}
             class="px-4 py-2 bg-red-600 hover:bg-red-700 disabled:bg-gray-400 text-white rounded"
           >
@@ -125,22 +110,14 @@ export default function AnimationExample() {
           </label>
 
           <div class="text-sm text-gray-600">
-            Frame: {currentFrame() + 1} / {frames.length}
+            Frame: {currentFrame() + 1} / {FRAME_COUNT}
           </div>
         </div>
       </div>
 
       <Plot
-        data={[
-          {
-            ...generateFrameData(currentFrame()),
-            type: "scatter",
-            mode: "lines",
-            line: { color: "blue", width: 3 },
-            name: "Animated Wave",
-          },
-        ]}
-        layout={layout()}
+        data={[waveAt(currentFrame())]}
+        layout={LAYOUT}
         config={{
           displayModeBar: true,
           showTips: false,
@@ -150,8 +127,8 @@ export default function AnimationExample() {
       <div class="mt-4 p-4 bg-yellow-50 rounded">
         <h3 class="font-semibold mb-2">Animation Features:</h3>
         <ul class="list-disc list-inside space-y-1 text-sm">
-          <li>Frame-based animation using Plotly frames</li>
-          <li>Smooth transitions between data states</li>
+          <li>Frame-based animation stepping through {FRAME_COUNT} frames of the wave</li>
+          <li>Smooth transitions between data states (layout.transition)</li>
           <li>Configurable animation speed</li>
           <li>Start/stop/reset controls</li>
           <li>Real-time frame counter</li>
@@ -159,4 +136,4 @@ export default function AnimationExample() {
       </div>
     </div>
   );
-}
+};

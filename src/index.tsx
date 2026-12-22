@@ -1,5 +1,12 @@
-export { createPlotComponent, type PlotlyModule, type PlotProps } from "./createPlotComponent";
+export {
+  createPlotComponent,
+  type PlotComponent,
+  type PlotlyLoader,
+  type PlotlyModule,
+  type PlotProps,
+} from "./createPlotComponent";
 export type {
+  BeforePlotArguments,
   PlotComponentEventHandlers,
   PlotlyConfig,
   PlotlyData,

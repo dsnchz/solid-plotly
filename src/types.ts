@@ -1,8 +1,12 @@
 import type {
   ClickAnnotationEvent,
+  Config,
+  Data,
   FrameAnimationEvent,
+  Layout,
   LegendClickEvent,
   PlotHoverEvent,
+  PlotlyDataLayoutConfig,
   PlotlyHTMLElement,
   PlotMouseEvent,
   PlotRelayoutEvent,
@@ -12,7 +16,7 @@ import type {
   SliderEndEvent,
   SliderStartEvent,
   SunburstClickEvent,
-} from "plotly.js";
+} from "plotly.js-dist-min";
 
 import { PLOT_COMPONENT_EVENT_NAMES, PLOTLY_EVENT_NAMES } from "./constants";
 
@@ -20,7 +24,7 @@ import { PLOT_COMPONENT_EVENT_NAMES, PLOTLY_EVENT_NAMES } from "./constants";
  * Plotly configuration object type.
  *
  * Defines options for plot behavior, appearance, and interaction settings.
- * This is a partial type of Plotly.Config, allowing any subset of configuration options.
+ * This is a partial type of Plotly.js's `Config`, allowing any subset of configuration options.
  *
  * @example
  * ```tsx
@@ -34,7 +38,7 @@ import { PLOT_COMPONENT_EVENT_NAMES, PLOTLY_EVENT_NAMES } from "./constants";
  * };
  * ```
  */
-export type PlotlyConfig = Partial<Plotly.Config>;
+export type PlotlyConfig = Partial<Config>;
 
 /**
  * Single data trace type for Plotly charts.
@@ -53,7 +57,7 @@ export type PlotlyConfig = Partial<Plotly.Config>;
  * };
  * ```
  */
-export type PlotlyData = Plotly.Data;
+export type PlotlyData = Data;
 
 /**
  * Animation frame type for animated Plotly charts.
@@ -70,7 +74,15 @@ export type PlotlyData = Plotly.Data;
  * };
  * ```
  */
-export type PlotlyFrame = Plotly.Frame;
+export type PlotlyFrame = Omit<
+  NonNullable<PlotlyDataLayoutConfig["frames"]>[number],
+  "data" | "traces"
+> & {
+  /** The traces this frame changes, in the format of the `data` prop */
+  data?: PlotlyData[];
+  /** The indices, in the `data` prop, of the traces this frame changes */
+  traces?: number[];
+};
 
 /**
  * Plotly layout configuration type.
@@ -89,12 +101,31 @@ export type PlotlyFrame = Plotly.Frame;
  * };
  * ```
  */
-export type PlotlyLayout = Partial<Plotly.Layout>;
+export type PlotlyLayout = Partial<Layout>;
 
 export type PlotComponentEventName = (typeof PLOT_COMPONENT_EVENT_NAMES)[number];
 export type PlotlyEventName = (typeof PLOTLY_EVENT_NAMES)[number];
 
 export type VoidHandler = () => void;
+
+/**
+ * What Plotly.js hands a `plotly_beforeplot` listener: the data, layout and config of the draw
+ * that is about to run, in one array. Each is `null` or `undefined` when the draw was not given
+ * one, as when Plotly.js redraws the plot on its own. (Plotly.js's `BeforePlotEvent` type
+ * describes an object with these three as keys; the array is what it passes.)
+ */
+export type BeforePlotArguments = readonly [
+  data?: PlotlyData[] | null,
+  layout?: PlotlyLayout | null,
+  config?: PlotlyConfig | null,
+];
+
+/**
+ * What a handler that can cancel returns: `false` cancels what Plotly.js would do next; anything
+ * else, or nothing, lets it go ahead.
+ */
+// eslint-disable-next-line @typescript-eslint/no-invalid-void-type -- as Plotly.js types it: such a handler may return nothing
+export type Cancelable = boolean | void;
 
 /**
  * Complete interface for all Plotly event handlers supported by the component.
@@ -127,7 +158,7 @@ export type PlotComponentEventHandlers = {
   /** Fired when an animation frame is being processed */
   onAnimatingFrame?: (event: FrameAnimationEvent) => void;
   /** Fired before plot rendering begins - return false to cancel */
-  onBeforePlot?: (event: Event) => boolean;
+  onBeforePlot?: (args: BeforePlotArguments) => Cancelable;
   /** Fired when a data point is clicked */
   onClick?: (event: PlotMouseEvent) => void;
   /** Fired when an annotation is clicked */
@@ -135,9 +166,9 @@ export type PlotComponentEventHandlers = {
   /** Fired when hovering over a data point */
   onHover?: (event: PlotHoverEvent) => void;
   /** Fired when a legend item is clicked - return false to prevent default behavior */
-  onLegendClick?: (event: LegendClickEvent) => boolean;
+  onLegendClick?: (event: LegendClickEvent) => Cancelable;
   /** Fired when a legend item is double-clicked - return false to prevent default behavior */
-  onLegendDoubleClick?: (event: LegendClickEvent) => boolean;
+  onLegendDoubleClick?: (event: LegendClickEvent) => Cancelable;
   /** Fired when the plot layout is changed (zoom, pan, resize) */
   onRelayout?: (event: PlotRelayoutEvent) => void;
   /** Fired continuously while the layout is being changed */
@@ -154,8 +185,8 @@ export type PlotComponentEventHandlers = {
   onSliderEnd?: (event: SliderEndEvent) => void;
   /** Fired when slider interaction starts */
   onSliderStart?: (event: SliderStartEvent) => void;
-  /** Fired when a sunburst chart segment is clicked */
-  onSunburstClick?: (event: SunburstClickEvent) => void;
+  /** Fired when a sunburst chart segment is clicked - return false to prevent the default zoom */
+  onSunburstClick?: (event: SunburstClickEvent) => Cancelable;
   /** Fired when mouse leaves a data point */
   onUnhover?: (event: PlotMouseEvent) => void;
 
@@ -201,19 +232,17 @@ export type PlotComponentEventHandlers = {
  * const onInitialized = (figure: PlotlyFigure, element: PlotlyHTMLElement) => {
  *   console.log('Plot initialized with', figure.data.length, 'traces');
  *   console.log('Title:', figure.layout.title);
- *   if (figure.frames) {
- *     console.log('Animation frames:', figure.frames.length);
- *   }
+ *   console.log('Animation frames:', figure.frames.length);
  * };
  * ```
  */
 export type PlotlyFigure = {
   /** Array of data traces in the plot */
-  readonly data: Plotly.Data[];
+  readonly data: Data[];
   /** Layout configuration of the plot */
-  readonly layout: Partial<Plotly.Layout>;
-  /** Animation frames if present, null otherwise */
-  readonly frames: Plotly.Frame[] | null;
+  readonly layout: Partial<Layout>;
+  /** Animation frames; empty when the plot has none */
+  readonly frames: PlotlyFrame[];
 };
 
 export type UpdateFigureCallback = (figure: PlotlyFigure, el: PlotlyHTMLElement) => void;

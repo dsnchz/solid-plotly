@@ -25,10 +25,10 @@
 
     /* JSX */
     "jsx": "preserve",
-    "jsxImportSource": "solid-js",
+    "jsxImportSource": "@solidjs/web",
 
     /* Types */
     "types": ["vite/client", "bun-types", "@testing-library/jest-dom"]
   },
-  "exclude": ["node_modules", "coverage", "dist"]
+  "exclude": ["node_modules", "coverage", "dist", "playground/dist"]
 }

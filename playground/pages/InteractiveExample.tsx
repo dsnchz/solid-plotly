@@ -1,78 +1,64 @@
-import type { PlotHoverEvent, PlotMouseEvent } from "plotly.js";
-import { createEffect, createSignal, onCleanup } from "solid-js";
+import type { PlotHoverEvent, PlotMouseEvent } from "plotly.js-dist-min";
+import { createEffect, createMemo, createSignal } from "solid-js";
 
-import { type PlotlyData, type PlotlyLayout } from "../../src";
+import type { PlotlyData, PlotlyLayout } from "../../src";
 import { Plot } from "../components/Plot";
 
-export default function InteractiveExample() {
+const LAYOUT: PlotlyLayout = {
+  width: 800,
+  height: 500,
+  title: { text: "Interactive Real-time Data" },
+  xaxis: { title: { text: "Time" } },
+  yaxis: { title: { text: "Value" } },
+};
+
+export const InteractiveExample = () => {
   const [dataPoints, setDataPoints] = createSignal(10);
   const [animationSpeed, setAnimationSpeed] = createSignal(1000);
   const [isAnimating, setIsAnimating] = createSignal(false);
-  const [clickedPoint, setClickedPoint] = createSignal<string>("");
-  const [hoveredPoint, setHoveredPoint] = createSignal<string>("");
+  // Bumped to draw a new set of random values.
+  const [generation, setGeneration] = createSignal(0);
+  const [clickedPoint, setClickedPoint] = createSignal("");
+  const [hoveredPoint, setHoveredPoint] = createSignal("");
 
-  // Generate random data
-  const generateData = () => {
-    const x = Array.from({ length: dataPoints() }, (_, i) => i);
-    const y = Array.from({ length: dataPoints() }, () => Math.random() * 100);
-    return { x, y };
-  };
+  const data = createMemo((): PlotlyData[] => {
+    generation();
+    const count = dataPoints();
+    return [
+      {
+        x: Array.from({ length: count }, (_, i) => i),
+        y: Array.from({ length: count }, () => Math.random() * 100),
+        type: "scatter",
+        mode: "lines+markers",
+        marker: { color: "blue", size: 8 },
+        line: { color: "blue" },
+        name: "Random Data",
+      },
+    ];
+  });
 
-  const [data, setData] = createSignal<PlotlyData[]>([
-    {
-      ...generateData(),
-      type: "scatter",
-      mode: "lines+markers",
-      marker: { color: "blue", size: 8 },
-      line: { color: "blue" },
-      name: "Random Data",
+  // New data on every tick while the animation runs.
+  createEffect(
+    () => (isAnimating() ? animationSpeed() : undefined),
+    (speed) => {
+      if (speed === undefined) return;
+      const interval = setInterval(() => setGeneration((n) => n + 1), speed);
+      return () => clearInterval(interval);
     },
-  ]);
-
-  const [layout] = createSignal<PlotlyLayout>({
-    width: 800,
-    height: 500,
-    title: { text: "Interactive Real-time Data" },
-    xaxis: { title: { text: "Time" } },
-    yaxis: { title: { text: "Value" } },
-  });
-
-  // Animation effect
-  createEffect(() => {
-    if (!isAnimating()) return;
-
-    const interval = setInterval(() => {
-      setData([
-        {
-          ...generateData(),
-          type: "scatter",
-          mode: "lines+markers",
-          marker: { color: "blue", size: 8 },
-          line: { color: "blue" },
-          name: "Random Data",
-        },
-      ]);
-    }, animationSpeed());
-
-    onCleanup(() => clearInterval(interval));
-  });
+  );
 
   const handleClick = (event: PlotMouseEvent) => {
-    const point = event.points?.[0];
+    const point = event.points[0];
     if (point && typeof point.y === "number") {
       setClickedPoint(`Clicked: (${point.x}, ${point.y.toFixed(2)})`);
     }
   };
 
   const handleHover = (event: PlotHoverEvent) => {
-    const point = event.points?.[0];
+    const point = event.points[0];
     if (point && typeof point.y === "number") {
       setHoveredPoint(`Hovering: (${point.x}, ${point.y.toFixed(2)})`);
     }
-  };
-
-  const handleUnhover = () => {
-    setHoveredPoint("");
   };
 
   return (
@@ -109,27 +95,17 @@ export default function InteractiveExample() {
           </label>
 
           <button
-            onClick={() => setIsAnimating(!isAnimating())}
-            class={`px-4 py-2 rounded text-white ${
-              isAnimating() ? "bg-red-600 hover:bg-red-700" : "bg-green-600 hover:bg-green-700"
-            }`}
+            onClick={() => setIsAnimating((animating) => !animating)}
+            class={[
+              "px-4 py-2 rounded text-white",
+              isAnimating() ? "bg-red-600 hover:bg-red-700" : "bg-green-600 hover:bg-green-700",
+            ]}
           >
             {isAnimating() ? "Stop" : "Start"} Animation
           </button>
 
           <button
-            onClick={() =>
-              setData([
-                {
-                  ...generateData(),
-                  type: "scatter",
-                  mode: "lines+markers",
-                  marker: { color: "blue", size: 8 },
-                  line: { color: "blue" },
-                  name: "Random Data",
-                },
-              ])
-            }
+            onClick={() => setGeneration((n) => n + 1)}
             class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded"
           >
             Generate New Data
@@ -148,12 +124,12 @@ export default function InteractiveExample() {
 
       <Plot
         data={data()}
-        layout={layout()}
+        layout={LAYOUT}
         onClick={handleClick}
         onHover={handleHover}
-        onUnhover={handleUnhover}
+        onUnhover={() => setHoveredPoint("")}
         config={{ displayModeBar: true }}
       />
     </div>
   );
-}
+};

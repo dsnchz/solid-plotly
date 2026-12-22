@@ -4,21 +4,55 @@ import type {
   PlotMouseEvent,
   PlotRelayoutEvent,
   PlotSelectionEvent,
-} from "plotly.js";
+} from "plotly.js-dist-min";
 import { createSignal, For } from "solid-js";
 
-import { type PlotlyData, type PlotlyLayout } from "../../src";
+import type { PlotlyData, PlotlyLayout } from "../../src";
 import { Plot } from "../components/Plot";
 
-export default function EventsExample() {
+const MAX_LOG_ENTRIES = 20;
+
+const EVENT_HANDLER_NAMES = [
+  "onClick",
+  "onDoubleClick",
+  "onHover",
+  "onUnhover",
+  "onSelected",
+  "onSelecting",
+  "onDeselect",
+  "onRelayout",
+  "onRelayouting",
+  "onRestyle",
+  "onLegendClick",
+  "onLegendDoubleClick",
+  "onClickAnnotation",
+  "onSliderChange",
+  "onSliderStart",
+  "onSliderEnd",
+  "onAfterPlot",
+  "onBeforePlot",
+  "onRedraw",
+  "onAutoSize",
+  "onAnimated",
+  "onTransitioning",
+  "onSunburstClick",
+  "onAnimatingFrame",
+  "onAfterExport",
+  "onBeforeExport",
+  "onAnimationInterrupted",
+  "onFramework",
+  "onTransitionInterrupted",
+  "onEvent",
+] as const;
+
+export const EventsExample = () => {
   const [eventLog, setEventLog] = createSignal<string[]>([]);
-  const [maxLogEntries] = createSignal(20);
   const [showAdvancedEvents, setShowAdvancedEvents] = createSignal(false);
 
   const addToLog = (eventName: string, details?: string) => {
     const timestamp = new Date().toLocaleTimeString();
     const message = details ? `${eventName}: ${details}` : eventName;
-    setEventLog((prev) => [`${timestamp} - ${message}`, ...prev.slice(0, maxLogEntries() - 1)]);
+    setEventLog((prev) => [`${timestamp} - ${message}`, ...prev.slice(0, MAX_LOG_ENTRIES - 1)]);
   };
 
   const [data, setData] = createSignal<PlotlyData[]>([
@@ -108,7 +142,7 @@ export default function EventsExample() {
 
   // Event Handlers
   const handleClick = (event: PlotMouseEvent) => {
-    const point = event.points?.[0];
+    const point = event.points[0];
     if (point && point.data?.name) {
       addToLog("Click", `${point.data.name} at (${point.x}, ${point.y})`);
     }
@@ -119,7 +153,7 @@ export default function EventsExample() {
   };
 
   const handleHover = (event: PlotHoverEvent) => {
-    const point = event.points?.[0];
+    const point = event.points[0];
     if (point && point.data?.name) {
       addToLog("Hover", `${point.data.name} at (${point.x}, ${point.y})`);
     }
@@ -219,7 +253,6 @@ export default function EventsExample() {
 
   // Trigger some events programmatically
   const triggerRestyle = () => {
-    const newColors = ["red", "green", "blue"];
     setData([
       {
         x: [1, 2, 3, 4, 5],
@@ -227,7 +260,7 @@ export default function EventsExample() {
         type: "scatter",
         mode: "lines+markers",
         name: "Interactive Trace",
-        marker: { color: newColors[0], size: 12 },
+        marker: { color: "red", size: 12 },
         line: { width: 3 },
       },
       {
@@ -235,7 +268,7 @@ export default function EventsExample() {
         y: [1, 3, 2, 4, 5],
         type: "bar",
         name: "Bar Chart",
-        marker: { color: newColors[1] },
+        marker: { color: "green" },
       },
       {
         values: [30, 25, 20, 15, 10],
@@ -244,7 +277,7 @@ export default function EventsExample() {
         name: "Pie Chart",
         domain: { x: [0.7, 1], y: [0.7, 1] },
         textinfo: "label+percent",
-        marker: { colors: [newColors[2], "#4ECDC4", "#45B7D1", "#96CEB4", "#FFA07A"] },
+        marker: { colors: ["blue", "#4ECDC4", "#45B7D1", "#96CEB4", "#FFA07A"] },
       },
     ]);
   };
@@ -301,7 +334,7 @@ export default function EventsExample() {
             Trigger Relayout
           </button>
           <button
-            onClick={() => setShowAdvancedEvents(!showAdvancedEvents())}
+            onClick={() => setShowAdvancedEvents((show) => !show)}
             class="px-3 py-1 bg-purple-500 text-white rounded hover:bg-purple-600 text-sm"
           >
             {showAdvancedEvents() ? "Hide" : "Show"} Advanced Events
@@ -335,15 +368,13 @@ export default function EventsExample() {
             onSliderChange={handleSliderChange}
             onSliderStart={handleSliderStart}
             onSliderEnd={handleSliderEnd}
-            // Plot lifecycle events
-            {...(showAdvancedEvents() && {
-              onAfterPlot: handleAfterPlot,
-              onBeforePlot: handleBeforePlot,
-              onRedraw: handleRedraw,
-              onAutoSize: handleAutoSize,
-              onAnimated: handleAnimated,
-              onTransitioning: handleTransitioning,
-            })}
+            // Plot lifecycle events, attached while "Show Advanced Events" is on
+            onAfterPlot={showAdvancedEvents() ? handleAfterPlot : undefined}
+            onBeforePlot={showAdvancedEvents() ? handleBeforePlot : undefined}
+            onRedraw={showAdvancedEvents() ? handleRedraw : undefined}
+            onAutoSize={showAdvancedEvents() ? handleAutoSize : undefined}
+            onAnimated={showAdvancedEvents() ? handleAnimated : undefined}
+            onTransitioning={showAdvancedEvents() ? handleTransitioning : undefined}
             config={{
               displayModeBar: true,
               modeBarButtonsToAdd: ["select2d", "lasso2d"],
@@ -370,16 +401,17 @@ export default function EventsExample() {
             </div>
 
             <div class="space-y-1 text-xs font-mono max-h-96 overflow-y-auto">
-              {eventLog().length === 0 ? (
-                <div class="text-gray-500 italic">No events yet...</div>
-              ) : (
-                eventLog().map((entry, _index) => (
+              <For
+                each={eventLog()}
+                fallback={<div class="text-gray-500 italic">No events yet...</div>}
+              >
+                {(entry) => (
                   <div class="p-2 bg-white rounded border text-xs break-words">{entry}</div>
-                ))
-              )}
+                )}
+              </For>
             </div>
 
-            <div class="mt-2 text-xs text-gray-500">Showing last {maxLogEntries()} events</div>
+            <div class="mt-2 text-xs text-gray-500">Showing last {MAX_LOG_ENTRIES} events</div>
           </div>
         </div>
       </div>
@@ -387,45 +419,11 @@ export default function EventsExample() {
       <div class="mt-6 p-4 bg-blue-50 rounded">
         <h3 class="font-semibold mb-2">Available Event Handlers:</h3>
         <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2 text-sm">
-          <For
-            each={[
-              "onClick",
-              "onDoubleClick",
-              "onHover",
-              "onUnhover",
-              "onSelected",
-              "onSelecting",
-              "onDeselect",
-              "onRelayout",
-              "onRelayouting",
-              "onRestyle",
-              "onLegendClick",
-              "onLegendDoubleClick",
-              "onClickAnnotation",
-              "onSliderChange",
-              "onSliderStart",
-              "onSliderEnd",
-              "onAfterPlot",
-              "onBeforePlot",
-              "onRedraw",
-              "onAutoSize",
-              "onAnimated",
-              "onTransitioning",
-              "onSunburstClick",
-              "onAnimatingFrame",
-              "onAfterExport",
-              "onBeforeExport",
-              "onAnimationInterrupted",
-              "onDeselect",
-              "onFramework",
-              "onTransitionInterrupted",
-              "onEvent",
-            ]}
-          >
+          <For each={EVENT_HANDLER_NAMES}>
             {(event) => <code class="bg-white px-2 py-1 rounded text-xs border">{event}</code>}
           </For>
         </div>
       </div>
     </div>
   );
-}
+};

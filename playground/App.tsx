@@ -1,99 +1,55 @@
-import { A, Route, Router } from "@solidjs/router";
-import { For, type ParentProps } from "solid-js";
+import { createRouter } from "@solidjs/router";
+import type { JSX } from "@solidjs/web";
+import { Errored, type ParentProps } from "solid-js";
 
-import AnimationExample from "./pages/AnimationExample";
-import BasicExample from "./pages/BasicExample";
-import EventsExample from "./pages/EventsExample";
-import FactoryExample from "./pages/FactoryExample";
-import InteractiveExample from "./pages/InteractiveExample";
-import ResponsiveExample from "./pages/ResponsiveExample";
+import { Navbar } from "./Navbar";
+import { AnimationExample } from "./pages/AnimationExample";
+import { AsyncExample } from "./pages/AsyncExample";
+import { BasicExample } from "./pages/BasicExample";
+import { ErrorPage } from "./pages/Error";
+import { EventsExample } from "./pages/EventsExample";
+import { FactoryExample } from "./pages/FactoryExample";
+import { Home } from "./pages/Home";
+import { InteractiveExample } from "./pages/InteractiveExample";
+import { NotFound } from "./pages/NotFound";
+import { ResponsiveExample } from "./pages/ResponsiveExample";
 
-const examples = [
-  { path: "/basic", name: "Basic Example", component: BasicExample },
-  { path: "/factory", name: "Factory Pattern", component: FactoryExample },
-  { path: "/interactive", name: "Interactive", component: InteractiveExample },
-  { path: "/responsive", name: "Responsive", component: ResponsiveExample },
-  { path: "/events", name: "Events", component: EventsExample },
-  { path: "/animation", name: "Animation", component: AnimationExample },
+type Page = {
+  readonly path: string;
+  readonly component: () => JSX.Element;
+};
+
+const PAGES: readonly Page[] = [
+  { path: "/", component: Home },
+  { path: "/basic", component: BasicExample },
+  { path: "/factory", component: FactoryExample },
+  { path: "/interactive", component: InteractiveExample },
+  { path: "/responsive", component: ResponsiveExample },
+  { path: "/events", component: EventsExample },
+  { path: "/animation", component: AnimationExample },
+  { path: "/async", component: AsyncExample },
+  { path: "*404", component: NotFound },
 ];
 
-function Navigation() {
-  return (
-    <nav class="bg-gray-800 text-white p-4">
-      <div class="container mx-auto">
-        <h1 class="text-2xl font-bold mb-4">Solid Plotly Playground</h1>
-        <div class="flex flex-wrap gap-4">
-          <For each={examples}>
-            {(example) => (
-              <A
-                href={example.path}
-                class="px-4 py-2 bg-blue-600 hover:bg-blue-700 rounded transition-colors"
-                activeClass="bg-blue-800"
-              >
-                {example.name}
-              </A>
-            )}
-          </For>
-        </div>
-      </div>
-    </nav>
-  );
-}
+const Router = createRouter({
+  // "/solid-plotly" on GitHub Pages, "" in dev
+  base: import.meta.env.BASE_URL.replace(/\/$/, ""),
+  routes: [...PAGES],
+});
 
-function RootLayout(props: ParentProps) {
-  return (
-    <div class="min-h-screen">
-      <Navigation />
-      <main class="min-h-screen bg-gray-50">{props.children}</main>
+const RootLayout = (props: ParentProps) => (
+  <div class="h-screen w-screen flex">
+    <div class="w-64 h-full shrink-0 overflow-auto">
+      <Navbar />
     </div>
-  );
-}
-
-function Home() {
-  return (
-    <div class="p-8">
-      <h1 class="text-4xl font-bold mb-6">Welcome to Solid Plotly Playground</h1>
-      <p class="text-lg text-gray-600 mb-8">
-        This playground demonstrates various features and usage patterns of the Solid Plotly
-        component. Navigate through the examples using the menu above.
-      </p>
-
-      <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-        <For each={examples}>
-          {(example) => (
-            <div class="border rounded-lg p-6 hover:shadow-lg transition-shadow">
-              <h3 class="text-xl font-semibold mb-2">{example.name}</h3>
-              <p class="text-gray-600 mb-4">
-                {example.path === "/basic" &&
-                  "Simple scatter and bar charts with basic configuration"}
-                {example.path === "/factory" &&
-                  "Using the factory pattern with custom Plotly bundles"}
-                {example.path === "/interactive" && "Real-time data updates and user interactions"}
-                {example.path === "/responsive" && "Responsive charts that adapt to container size"}
-                {example.path === "/events" && "Comprehensive event handling examples"}
-                {example.path === "/animation" && "Animated transitions and frame-based animations"}
-              </p>
-              <A
-                href={example.path}
-                class="inline-block px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 transition-colors"
-              >
-                View Example
-              </A>
-            </div>
-          )}
-        </For>
-      </div>
-    </div>
-  );
-}
+    <main class="flex-1 overflow-auto bg-gray-50">{props.children}</main>
+  </div>
+);
 
 export const App = () => {
   return (
-    <Router root={RootLayout}>
-      <Route path="/" component={Home} />
-      <For each={examples}>
-        {(example) => <Route path={example.path} component={example.component} />}
-      </For>
-    </Router>
+    <Errored fallback={(e, r) => <ErrorPage error={e() as Error} reset={r} />}>
+      <Router>{(props) => <RootLayout>{props.children}</RootLayout>}</Router>
+    </Errored>
   );
 };
