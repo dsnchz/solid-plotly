@@ -4,7 +4,13 @@ import { defineConfig as defineViteConfig, mergeConfig } from "vite";
 import solidPlugin from "vite-plugin-solid";
 import { configDefaults, defineConfig as defineVitestConfig } from "vitest/config";
 
-const TEST_EXCLUDES = [...configDefaults.exclude, "src/index.tsx", "playground", "server"];
+const TEST_EXCLUDES = [
+  ...configDefaults.exclude,
+  "src/index.tsx",
+  "playground",
+  "server",
+  "scripts",
+];
 const COVERAGE_EXCLUDE = [...TEST_EXCLUDES, "**/*.test.{ts,tsx}"];
 
 const viteConfig = defineViteConfig({
