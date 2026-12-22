@@ -13,6 +13,12 @@ let error: MockInstance<typeof console.error>;
 beforeEach(() => {
   warn = vi.spyOn(console, "warn");
   error = vi.spyOn(console, "error");
+  // The component draws once per animation frame at most. Here a frame comes as soon as the
+  // current task is over, so that no test waits 16 ms for one, or depends on when one falls.
+  vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) =>
+    setTimeout(() => callback(performance.now())),
+  );
+  vi.stubGlobal("cancelAnimationFrame", (handle: number) => clearTimeout(handle));
 });
 
 afterEach(() => {
@@ -21,9 +27,6 @@ afterEach(() => {
     .filter((message) => DIAGNOSTIC.test(message));
   warn.mockRestore();
   error.mockRestore();
+  vi.unstubAllGlobals();
   expect(diagnostics).toEqual([]);
 });
-
-// Plotly.js 4.1 creates a blob URL for its map worker while it loads, which Vitest's jsdom
-// cannot do ("cannot read the bytes of a jsdom Blob"). No test draws a map, so any URL will do.
-URL.createObjectURL = () => "blob:plotly-map-worker";

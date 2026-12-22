@@ -46,7 +46,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        plotly: ["4.1.0"]
+        plotly: ["4.2.0"]
     steps:
       - name: Checkout
         uses: actions/checkout@v7

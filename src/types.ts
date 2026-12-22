@@ -1,14 +1,18 @@
 import type {
+  ButtonClickedEvent,
   ClickAnnotationEvent,
   Config,
   Data,
   FrameAnimationEvent,
+  IcicleClickEvent,
   Layout,
   LegendClickEvent,
+  LegendTitleClickEvent,
   PlotHoverEvent,
   PlotlyDataLayoutConfig,
   PlotlyHTMLElement,
   PlotMouseEvent,
+  PlotReactEvent,
   PlotRelayoutEvent,
   PlotRestyleEvent,
   PlotSelectionEvent,
@@ -16,6 +20,8 @@ import type {
   SliderEndEvent,
   SliderStartEvent,
   SunburstClickEvent,
+  TreemapClickEvent,
+  WebGLContextLostEvent,
 } from "plotly.js-dist-min";
 
 import { PLOT_COMPONENT_EVENT_NAMES, PLOTLY_EVENT_NAMES } from "./constants";
@@ -132,7 +138,8 @@ export type Cancelable = boolean | void;
  *
  * Provides type-safe event handling for all Plotly.js events including mouse interactions,
  * selections, layout changes, UI element interactions, and plot lifecycle events.
- * All event handlers are optional.
+ * All event handlers are optional. The one Plotly.js event without a handler of its own is
+ * `plotly_update`: the `onUpdate` prop reports it.
  *
  * @example
  * ```tsx
@@ -146,17 +153,34 @@ export type Cancelable = boolean | void;
  *
  * @remarks
  * Event handlers are organized into several categories:
- * - **Mouse Events**: onClick, onDoubleClick, onHover, onUnhover
+ * - **Mouse Events**: onClick, onDoubleClick, onHover, onUnhover, onBeforeHover
  * - **Selection Events**: onSelected, onSelecting, onDeselect
- * - **Layout Events**: onRelayout, onRelayouting, onRestyle
- * - **Legend Events**: onLegendClick, onLegendDoubleClick
- * - **UI Events**: onClickAnnotation, onSliderChange, onSliderStart, onSliderEnd
- * - **Lifecycle Events**: onAfterPlot, onBeforePlot, onRedraw, onAutoSize
- * - **Animation Events**: onAnimated, onAnimatingFrame, onTransitioning
+ * - **Layout Events**: onRelayout, onRelayouting, onRestyle, onReact
+ * - **Legend Events**: onLegendClick, onLegendDoubleClick, onLegendTitleClick, onLegendTitleDoubleClick
+ * - **UI Events**: onClickAnnotation, onButtonClicked, onSliderChange, onSliderStart, onSliderEnd
+ * - **Drill-down Events**: onSunburstClick, onTreemapClick, onIcicleClick
+ * - **Lifecycle Events**: onAfterPlot, onBeforePlot, onRedraw, onAutoSize, onWebGlContextLost
+ * - **Animation Events**: onAnimated, onAnimating, onAnimatingFrame, onTransitioning, onTransitioned
  */
 export type PlotComponentEventHandlers = {
   /** Fired when an animation frame is being processed */
   onAnimatingFrame?: (event: FrameAnimationEvent) => void;
+  /** Fired before a hover is shown, with the mouse event - return false to cancel the hover */
+  onBeforeHover?: (event: MouseEvent) => Cancelable;
+  /** Fired when a button of an updatemenu is clicked */
+  onButtonClicked?: (event: ButtonClickedEvent) => void;
+  /** Fired when an icicle chart sector is clicked - return false to prevent the default zoom */
+  onIcicleClick?: (event: IcicleClickEvent) => Cancelable;
+  /** Fired when a legend title is clicked - return false to prevent default behavior */
+  onLegendTitleClick?: (event: LegendTitleClickEvent) => Cancelable;
+  /** Fired when a legend title is double-clicked - return false to prevent default behavior */
+  onLegendTitleDoubleClick?: (event: LegendTitleClickEvent) => Cancelable;
+  /** Fired after `Plotly.react`, which is how the component applies every prop change */
+  onReact?: (event: PlotReactEvent) => void;
+  /** Fired when a treemap sector is clicked - return false to prevent the default zoom */
+  onTreemapClick?: (event: TreemapClickEvent) => Cancelable;
+  /** Fired when a WebGL plot loses its context */
+  onWebGlContextLost?: (event: WebGLContextLostEvent) => void;
   /** Fired before plot rendering begins - return false to cancel */
   onBeforePlot?: (args: BeforePlotArguments) => Cancelable;
   /** Fired when a data point is clicked */
@@ -196,6 +220,8 @@ export type PlotComponentEventHandlers = {
   onAfterPlot?: VoidHandler;
   /** Fired after animation completes */
   onAnimated?: VoidHandler;
+  /** Fired when an animation starts */
+  onAnimating?: VoidHandler;
   /** Fired when animation is interrupted */
   onAnimationInterrupted?: VoidHandler;
   /** Fired when plot auto-resizes */
@@ -206,10 +232,14 @@ export type PlotComponentEventHandlers = {
   onDeselect?: VoidHandler;
   /** Fired when plot is double-clicked */
   onDoubleClick?: VoidHandler;
+  /** Fired when an export fails */
+  onExportFail?: VoidHandler;
   /** Fired for framework-specific events */
   onFramework?: VoidHandler;
   /** Fired when plot is redrawn */
   onRedraw?: VoidHandler;
+  /** Fired when a transition has completed */
+  onTransitioned?: VoidHandler;
   /** Fired during plot transitions */
   onTransitioning?: VoidHandler;
   /** Fired when transition is interrupted */

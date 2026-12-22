@@ -1,26 +1,10 @@
 import { render, waitFor } from "@solidjs/testing-library";
 import { createSignal, Errored, flush, Loading, Show } from "solid-js";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 
 import { createPlotComponent, type PlotlyModule } from "../createPlotComponent";
 import type { PlotlyData, PlotlyLayout } from "../types";
-import {
-  createFallback,
-  createSource,
-  figureOf,
-  scatter,
-  settled,
-  setup,
-  stubResizeObserver,
-} from "./harness";
-
-beforeEach(() => {
-  stubResizeObserver();
-});
-
-afterEach(() => {
-  vi.unstubAllGlobals();
-});
+import { createFallback, createSource, figureOf, scatter, settled, setup } from "./harness";
 
 describe("async props", () => {
   test("pending data: the plot's frame at once, the traces when they land", async () => {

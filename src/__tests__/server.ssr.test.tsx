@@ -8,7 +8,7 @@ const fakePlotly = () => ({
   newPlot: vi.fn(async () => {}),
   react: vi.fn(async () => {}),
   purge: vi.fn(),
-  Plots: { resize: vi.fn() },
+  relayout: vi.fn(async () => {}),
 });
 
 describe("server rendering", () => {

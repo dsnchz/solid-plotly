@@ -1,21 +1,33 @@
+/**
+ * The event handler props: one for every event Plotly.js emits, but `plotly_update`, which
+ * `onUpdate` reports. A prop's event is its name without `on`, in lower case, behind `plotly_`.
+ */
 export const PLOT_COMPONENT_EVENT_NAMES = [
   "onAfterExport",
   "onAfterPlot",
   "onAnimated",
+  "onAnimating",
   "onAnimatingFrame",
   "onAnimationInterrupted",
   "onAutoSize",
   "onBeforeExport",
+  "onBeforeHover",
   "onBeforePlot",
+  "onButtonClicked",
   "onClick",
   "onClickAnnotation",
   "onDeselect",
   "onDoubleClick",
   "onEvent",
+  "onExportFail",
   "onFramework",
   "onHover",
+  "onIcicleClick",
   "onLegendClick",
   "onLegendDoubleClick",
+  "onLegendTitleClick",
+  "onLegendTitleDoubleClick",
+  "onReact",
   "onRedraw",
   "onRelayout",
   "onRelayouting",
@@ -26,29 +38,40 @@ export const PLOT_COMPONENT_EVENT_NAMES = [
   "onSliderEnd",
   "onSliderStart",
   "onSunburstClick",
+  "onTransitioned",
   "onTransitioning",
   "onTransitionInterrupted",
+  "onTreemapClick",
   "onUnhover",
+  "onWebGlContextLost",
 ] as const;
 
 export const PLOTLY_EVENT_NAMES = [
   "plotly_afterexport",
   "plotly_afterplot",
   "plotly_animated",
+  "plotly_animating",
   "plotly_animatingframe",
   "plotly_animationinterrupted",
   "plotly_autosize",
   "plotly_beforeexport",
+  "plotly_beforehover",
   "plotly_beforeplot",
+  "plotly_buttonclicked",
   "plotly_click",
   "plotly_clickannotation",
   "plotly_deselect",
   "plotly_doubleclick",
   "plotly_event",
+  "plotly_exportfail",
   "plotly_framework",
   "plotly_hover",
+  "plotly_icicleclick",
   "plotly_legendclick",
   "plotly_legenddoubleclick",
+  "plotly_legendtitleclick",
+  "plotly_legendtitledoubleclick",
+  "plotly_react",
   "plotly_redraw",
   "plotly_relayout",
   "plotly_relayouting",
@@ -59,7 +82,25 @@ export const PLOTLY_EVENT_NAMES = [
   "plotly_sliderend",
   "plotly_sliderstart",
   "plotly_sunburstclick",
+  "plotly_transitioned",
   "plotly_transitioning",
   "plotly_transitioninterrupted",
+  "plotly_treemapclick",
   "plotly_unhover",
+  "plotly_update",
+  "plotly_webglcontextlost",
+] as const;
+
+/**
+ * The events Plotly.js emits when it has changed the figure itself: after a zoom, a pan or a
+ * legend click (`relayout`, `restyle`), an updatemenu button (`update`), an animation, a
+ * redraw. `onUpdate` reports them. None can be cancelled, so listening does not get in the way
+ * of a handler prop for the same event.
+ */
+export const PLOTLY_UPDATE_EVENT_NAMES = [
+  "plotly_animated",
+  "plotly_redraw",
+  "plotly_relayout",
+  "plotly_restyle",
+  "plotly_update",
 ] as const;

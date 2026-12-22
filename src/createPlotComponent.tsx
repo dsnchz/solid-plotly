@@ -10,7 +10,8 @@ import {
   untrack,
 } from "solid-js";
 
-import { PLOT_COMPONENT_EVENT_NAMES } from "./constants";
+import { PLOT_COMPONENT_EVENT_NAMES, PLOTLY_UPDATE_EVENT_NAMES } from "./constants";
+import { copyOf, isEqual, rangeChanges } from "./layout";
 import type {
   PlotComponentEventHandlers,
   PlotComponentEventName,
@@ -57,19 +58,28 @@ export type PlotProps = PlotComponentEventHandlers & {
   readonly data: PlotlyData[];
   /** Animation frames for animated plots @default undefined */
   readonly frames?: PlotlyFrame[];
-  /** Layout configuration for axes, title, margins, etc. @default {} */
+  /**
+   * Layout configuration for axes, title, margins, etc. Plotly.js gets a copy of it, so the
+   * object you pass is never written to.
+   * @default {}
+   */
   readonly layout?: PlotlyLayout;
   /** Callback fired when the plot is first drawn @default undefined */
   readonly onInitialized?: UpdateFigureCallback;
   /** Callback fired before the plot is purged, when the component unmounts @default undefined */
   readonly onPurge?: UpdateFigureCallback;
-  /** Callback fired when the plot has been redrawn with new data, layout, config or frames @default undefined */
+  /**
+   * Callback fired when the figure has changed: after the plot has been updated for new data,
+   * layout, config or frames, and after Plotly.js has changed it itself (a zoom, a pan, a legend
+   * click, an updatemenu button, an animation).
+   * @default undefined
+   */
   readonly onUpdate?: UpdateFigureCallback;
-  /** Callback fired when the plot is resized (only when useResize is true) @default undefined */
+  /** Callback fired when Plotly.js has resized the plot to its container @default undefined */
   readonly onResize?: () => void;
   /**
-   * Callback fired when Plotly fails to load, draw, update or resize the plot. Without it, the
-   * error goes to the nearest `<Errored>` boundary.
+   * Callback fired when Plotly fails to load, draw or update the plot. Without it, the error
+   * goes to the nearest `<Errored>` boundary.
    * @default undefined
    */
   readonly onError?: (e: Error) => void;
@@ -103,8 +113,8 @@ export type PlotProps = PlotComponentEventHandlers & {
 export type PlotlyModule = {
   newPlot(root: HTMLElement, ...figure: never[]): Promise<unknown>;
   react(root: HTMLElement, ...figure: never[]): Promise<unknown>;
+  relayout(root: HTMLElement, ...update: never[]): Promise<unknown>;
   purge(root: HTMLElement): void;
-  readonly Plots: { resize(root: HTMLElement): unknown };
 };
 
 /**
@@ -124,15 +134,26 @@ export type PlotComponent = (props: PlotProps) => JSX.Element;
 type Listener = (event: never) => unknown;
 
 /**
- * A plot's element with the emitter Plotly puts on it (Node's `EventEmitter`). @types/plotly.js
- * declares `on` one event at a time and leaves `removeListener` out.
+ * A plot's element with the emitter Plotly puts on it (Node's `EventEmitter`). Plotly's types
+ * declare `on` one event at a time and leave `removeListener` out.
  */
 type PlotElement = PlotlyHTMLElement & {
   on(event: PlotlyEventName, listener: Listener): void;
   removeListener(event: PlotlyEventName, listener: Listener): void;
 };
 
+/** What the props describe. */
 type Figure = {
+  readonly data: PlotlyData[];
+  /** The `layout` prop as it is. Plotly never gets this object: see {@link copyOf}. */
+  readonly layout: PlotlyLayout;
+  readonly config: PlotlyConfig | undefined;
+  readonly frames: PlotlyFrame[] | undefined;
+  readonly resizing: boolean;
+};
+
+/** A figure as Plotly takes it. */
+type DrawnFigure = {
   readonly data: PlotlyData[];
   readonly layout: PlotlyLayout;
   readonly config: PlotlyConfig;
@@ -141,14 +162,13 @@ type Figure = {
 
 /**
  * The calls the component makes, as Plotly implements them. `newPlot` and `react` take a figure
- * object, the form that carries frames, and `Plots.resize` returns a promise; @types/plotly.js
- * declares the positional form and `void`.
+ * object, the form that carries frames; Plotly's types declare it for `newPlot` only.
  */
 type PlotlyApi = {
-  newPlot(root: HTMLElement, figure: Figure): Promise<PlotElement>;
-  react(root: HTMLElement, figure: Figure): Promise<PlotElement>;
+  newPlot(root: HTMLElement, figure: DrawnFigure): Promise<PlotElement>;
+  react(root: HTMLElement, figure: DrawnFigure): Promise<PlotElement>;
+  relayout(root: HTMLElement, update: Record<string, unknown>): Promise<PlotElement>;
   purge(root: HTMLElement): void;
-  readonly Plots: { resize(root: HTMLElement): Promise<unknown> };
 };
 
 /** An error Plotly raised outside of Solid's graph, on its way to the nearest `<Errored>`. */
@@ -158,8 +178,30 @@ const DEFAULT_ID = "solid-plotly";
 
 const DEFAULT_STYLE: JSX.CSSProperties = { position: "relative", display: "inline-block" };
 
+const NO_LAYOUT: PlotlyLayout = {};
+
 const toApi = (module: PlotlyModule | { readonly default: PlotlyModule }): PlotlyApi =>
   ("newPlot" in module ? module : module.default) as unknown as PlotlyApi;
+
+/** The layout Plotly gets for a figure: its own copy, to write into as it likes. */
+const layoutFor = (figure: Figure): PlotlyLayout => {
+  const layout = copyOf(figure.layout);
+  if (figure.resizing) layout.autosize = true;
+  return layout;
+};
+
+const configFor = (figure: Figure): PlotlyConfig =>
+  figure.resizing ? { ...figure.config, responsive: true } : (figure.config ?? {});
+
+/**
+ * Whether a relayout event is Plotly resizing the plot to its container: its own relayout,
+ * which asks for nothing but `autosize`.
+ */
+const isResize = (event: object | undefined) => {
+  if (!event) return false;
+  const keys = Object.keys(event);
+  return keys.length === 1 && keys[0] === "autosize";
+};
 
 /**
  * The `data` prop, reading as `none` while its async source has never produced a value instead
@@ -188,8 +230,8 @@ const createData = (
  * This approach allows users to choose their preferred Plotly.js bundle (full, basic, minimal)
  * while keeping the library agnostic to specific Plotly.js dependencies.
  *
- * @param plotly - Plotly.js module containing required methods (newPlot, react, purge, Plots),
- * or a function that loads one (`() => import('plotly.js-dist-min')`)
+ * @param plotly - Plotly.js module containing required methods (newPlot, react, relayout,
+ * purge), or a function that loads one (`() => import('plotly.js-dist-min')`)
  * @returns A SolidJS component that renders interactive Plotly charts
  *
  * @example
@@ -215,8 +257,10 @@ const createData = (
  * - The returned component uses SolidJS fine-grained reactivity for optimal performance
  * - Automatically handles plot initialization, updates, and cleanup
  * - Supports all Plotly.js event handlers through props
- * - Includes built-in resize handling when useResize is enabled
+ * - Resizes with its container when useResize is enabled
  * - Async data works: `data` can come from an async memo
+ * - Does the least Plotly.js allows: nothing for a figure that says what the plot shows, a
+ *   relayout for axis ranges, no more than one draw per frame, none while the plot is hidden
  */
 export const createPlotComponent = (plotly: PlotlyModule | PlotlyLoader): PlotComponent => {
   let api = typeof plotly === "function" ? undefined : toApi(plotly);
@@ -247,9 +291,14 @@ export const createPlotComponent = (plotly: PlotlyModule | PlotlyLoader): PlotCo
     let latest: Figure | undefined;
     let queued: Figure | undefined;
     let drawing = false;
-
-    let resize = true;
-    let observer: ResizeObserver | undefined;
+    // The figure the plot shows: the last one it was brought up to date with.
+    let shown: Figure | undefined;
+    // An animation frame the component has asked for. Nothing is drawn until it comes.
+    let frame: number | undefined;
+    // Stops watching for the container to be displayed, while a figure waits for that.
+    let unwatch: (() => void) | undefined;
+    // Whether the component itself is relayouting the plot, for an axis range from the props.
+    let applying = false;
 
     let handled: readonly PlotComponentEventName[] = [];
     const listeners = new Map<PlotComponentEventName, Listener>();
@@ -278,7 +327,10 @@ export const createPlotComponent = (plotly: PlotlyModule | PlotlyLoader): PlotCo
         if (listeners.has(name)) continue;
         // Looks its handler up when the event fires, so a handler that changes is never stale.
         // What the handler returns goes back to Plotly: `false` cancels some events.
-        const listener: Listener = (event) => props[name]?.(event);
+        // (A relayout of the component's own, for a range the props asked for, is not something
+        // that happened to the plot: `onRelayout` does not hear of it.)
+        const own = name === "onRelayout";
+        const listener: Listener = (event) => (own && applying ? undefined : props[name]?.(event));
         listeners.set(name, listener);
         element.on(convertComponentEventNameToPlotlyEventName(name), listener);
       }
@@ -289,30 +341,10 @@ export const createPlotComponent = (plotly: PlotlyModule | PlotlyLoader): PlotCo
       }
     };
 
-    const syncResize = (element: PlotElement, Plotly: PlotlyApi) => {
-      if (!resize) {
-        observer?.disconnect();
-        observer = undefined;
-        return;
-      }
-      if (observer) return;
+    const reportUpdate = (element: PlotElement) =>
+      props.onUpdate?.(getFigureData(element), element);
 
-      const watching = new ResizeObserver(([entry]) => {
-        // No box: the plot is not displayed (`display: none` on it or above it). There is nothing
-        // to fit, and Plotly rejects a resize of a plot that is not displayed.
-        if (!entry || (entry.contentRect.width === 0 && entry.contentRect.height === 0)) return;
-
-        void tryCatch(async () => Plotly.Plots.resize(element)).then(([error]) => {
-          // Unless resizing was turned off, or the plot unmounted, in the meantime.
-          if (error && observer === watching) fail(error);
-        });
-        props.onResize?.();
-      });
-      observer = watching;
-      watching.observe(container);
-    };
-
-    const update = async (Plotly: PlotlyApi, element: PlotElement, figure: Figure) => {
+    const react = async (Plotly: PlotlyApi, element: PlotElement, figure: DrawnFigure) => {
       // Handed no frames, Plotly keeps the ones it has: an empty list is what removes them.
       const next =
         figure.frames || getFigureData(element).frames.length === 0
@@ -323,9 +355,56 @@ export const createPlotComponent = (plotly: PlotlyModule | PlotlyLoader): PlotCo
       // When the config changed, Plotly draws the plot anew and leaves the frames out. With the
       // config now in place, a second call adds them.
       if (next.frames?.length && getFigureData(updated).frames.length === 0) {
-        return Plotly.react(container, next);
+        await Plotly.react(container, next);
       }
-      return updated;
+    };
+
+    /**
+     * Brings the plot up to date with a figure, by the least Plotly offers for the difference.
+     * Answers whether anything was done to the plot.
+     */
+    const update = async (Plotly: PlotlyApi, element: PlotElement, figure: Figure) => {
+      const previous = shown;
+      // Not the figure the plot shows until Plotly has taken it.
+      shown = undefined;
+
+      // How the layout differs from the one the plot was given last: in the ranges of its axes
+      // (or not at all, when there are none to change), or in anything else (`undefined`). The
+      // layout the plot holds, as `onUpdate` hands it out, is no change either.
+      const ranges =
+        !previous || figure.resizing !== previous.resizing
+          ? undefined
+          : figure.layout === previous.layout || figure.layout === element.layout
+            ? {}
+            : rangeChanges(previous.layout, figure.layout);
+      const sameLayout = ranges !== undefined && Object.keys(ranges).length === 0;
+      const sameOtherwise =
+        previous !== undefined &&
+        figure.data === previous.data &&
+        figure.frames === previous.frames &&
+        isEqual(figure.config, previous.config);
+
+      // The plot shows this figure already: Plotly would go through all of it to find that out.
+      if (sameLayout && sameOtherwise) return false;
+
+      if (ranges && sameOtherwise) {
+        // Ranges alone: Plotly skips its pass over every trace, and redraws those axes only.
+        applying = true;
+        const [error] = await tryCatch(Plotly.relayout(container, ranges));
+        applying = false;
+        if (error) throw error;
+        return true;
+      }
+
+      await react(Plotly, element, {
+        data: figure.data,
+        // A layout that says what the last one said changes nothing in the one the plot holds,
+        // which has what the user did to the plot since: the range zoomed to, for one.
+        layout: sameLayout ? element.layout : layoutFor(figure),
+        config: configFor(figure),
+        frames: figure.frames,
+      });
+      return true;
     };
 
     const drawFigure = async (figure: Figure) => {
@@ -333,67 +412,127 @@ export const createPlotComponent = (plotly: PlotlyModule | PlotlyLoader): PlotCo
       if (disposed) return;
 
       if (plot) {
-        const element = await update(Plotly, plot, figure);
+        const element = plot;
+        const changed = await update(Plotly, element, figure);
         if (disposed) return;
 
+        shown = figure;
         syncEvents(element);
-        props.onUpdate?.(getFigureData(element), element);
+        if (changed) reportUpdate(element);
         return;
       }
 
       drawnWith = Plotly;
-      const element = await Plotly.newPlot(container, figure);
+      const element = await Plotly.newPlot(container, {
+        data: figure.data,
+        layout: layoutFor(figure),
+        config: configFor(figure),
+        frames: figure.frames,
+      });
       if (disposed) return;
 
       plot = element;
+      shown = figure;
       syncEvents(element);
-      syncResize(element, Plotly);
+      // What Plotly does to the figure itself. Its draws for the component do not emit these
+      // (but for the relayout of ranges, which `applying` covers), so a prop change is
+      // reported once.
+      const changed = (event?: object) => {
+        if (applying) return;
+        if (isResize(event)) props.onResize?.();
+        else reportUpdate(element);
+      };
+      for (const event of PLOTLY_UPDATE_EVENT_NAMES) element.on(event, changed);
       props.onInitialized?.(getFigureData(element), element);
     };
 
-    const draw = async () => {
-      drawing = true;
-      while (queued && !disposed) {
-        const figure = queued;
-        queued = undefined;
-        const [error] = await tryCatch(drawFigure(figure));
-        // An error on its way to <Errored> ends the drawing: nothing is drawn behind a fallback.
-        // The boundary's reset() draws again.
-        if (error && !disposed && !fail(error)) queued = undefined;
+    /**
+     * Whether the container is displayed. Plotly measures it, and the text it draws, so a plot
+     * drawn into a container that is not displayed comes out wrong, and nobody sees it anyway.
+     * (Safari before 17.4 cannot tell: there, every draw goes ahead.)
+     */
+    const displayed = () => container.checkVisibility?.() ?? true;
+
+    const onFrame = () => {
+      frame = undefined;
+      pump();
+    };
+
+    /** Draws the figure that waits once the container is displayed. */
+    const drawWhenDisplayed = () => {
+      if (unwatch) return;
+
+      const check = () => {
+        if (!displayed()) return;
+        unwatch?.();
+        // On the next frame, not from in here: Plotly starts an observer of its own on the
+        // container when it draws, and one started while observers are being told is an error
+        // to the browser ("ResizeObserver loop completed with undelivered notifications").
+        frame ??= requestAnimationFrame(onFrame);
+      };
+      // A container that is displayed again gets its box back, which the first of these sees.
+      // One that has no size of its own yet has none to get back: the second sees it come
+      // into view.
+      const resized = new ResizeObserver(check);
+      const seen = new IntersectionObserver(check);
+      resized.observe(container);
+      seen.observe(container);
+      unwatch = () => {
+        resized.disconnect();
+        seen.disconnect();
+        unwatch = undefined;
+      };
+    };
+
+    /** Draws the figure that waits, when nothing stands in the way. */
+    const pump = () => {
+      if (!queued || drawing || frame !== undefined || disposed) return;
+      if (!displayed()) {
+        drawWhenDisplayed();
+        return;
       }
+
+      const figure = queued;
+      queued = undefined;
+      // No more than one draw per frame: only the last figure of a frame is ever painted, so
+      // one that arrives before the next frame waits for it. (No frames come while the page is
+      // in the background, and so no draws either.)
+      frame = requestAnimationFrame(onFrame);
+      void draw(figure);
+    };
+
+    const draw = async (figure: Figure) => {
+      drawing = true;
+      const [error] = await tryCatch(drawFigure(figure));
       drawing = false;
+      // An error on its way to <Errored> ends the drawing: nothing is drawn behind a fallback.
+      // The boundary's reset() draws again.
+      if (error && !disposed && !fail(error)) queued = undefined;
+      pump();
     };
 
     const schedule = (figure: Figure) => {
       queued = figure;
-      if (!drawing) void draw();
+      pump();
     };
 
     // Draws the plot on its first run and updates it on later ones. Effects run once the
-    // container is connected (Plotly measures it) and wait for async props.
+    // container is connected and wait for async props.
     createEffect(
-      () => {
-        const resizing = props.useResize ?? true;
-        return {
-          resizing,
-          figure: {
-            data: data(),
-            layout: resizing ? { ...props.layout, autosize: true } : (props.layout ?? {}),
-            config: resizing ? { ...props.config, responsive: true } : (props.config ?? {}),
-            frames: props.frames,
-          } satisfies Figure,
-        };
-      },
+      (): Figure => ({
+        data: data(),
+        layout: props.layout ?? NO_LAYOUT,
+        config: props.config,
+        frames: props.frames,
+        resizing: props.useResize ?? true,
+      }),
       {
         // Untracked: Plotly runs user callbacks inside these calls, and a signal read in one is a
         // one-time read, not a missed dependency.
-        effect: (next) =>
+        effect: (figure) =>
           untrack(() => {
-            resize = next.resizing;
-            if (plot && drawnWith) syncResize(plot, drawnWith);
-
-            latest = next.figure;
-            schedule(next.figure);
+            latest = figure;
+            schedule(figure);
           }),
         // A rejected async prop goes to the nearest <Errored> instead of being logged and skipped.
         error: (error) => {
@@ -428,8 +567,8 @@ export const createPlotComponent = (plotly: PlotlyModule | PlotlyLoader): PlotCo
 
     onCleanup(() => {
       disposed = true;
-      observer?.disconnect();
-      observer = undefined;
+      if (frame !== undefined) cancelAnimationFrame(frame);
+      unwatch?.();
 
       const element = plot;
       const onPurge = props.onPurge;

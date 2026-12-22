@@ -1,7 +1,7 @@
 import { render, waitFor } from "@solidjs/testing-library";
 import Plotly, { type PlotlyHTMLElement } from "plotly.js-dist-min";
 import { createMemo, createSignal, flush } from "solid-js";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 
 import {
   type BeforePlotArguments,
@@ -9,8 +9,9 @@ import {
   type PlotlyData,
   type PlotlyFigure,
   type PlotlyFrame,
+  type PlotlyLayout,
 } from "../index";
-import { stubResizeObserver } from "./harness";
+import { settled } from "./harness";
 
 const SIZE = { width: 400, height: 300 };
 
@@ -20,15 +21,12 @@ const traces = (container: HTMLElement) => container.querySelectorAll(".scatterl
 
 const title = (container: HTMLElement) => container.querySelector(".gtitle")?.textContent;
 
-let observers: ReturnType<typeof stubResizeObserver>;
+type Ranged = PlotlyHTMLElement & {
+  readonly _fullLayout: { readonly xaxis: { readonly range: number[] } };
+};
 
-beforeEach(() => {
-  observers = stubResizeObserver();
-});
-
-afterEach(() => {
-  vi.unstubAllGlobals();
-});
+/** The x range the plot is drawn with. */
+const xRange = (plot: PlotlyHTMLElement) => (plot as Ranged)._fullLayout.xaxis.range;
 
 // The real library, not a fake: CI runs this against the oldest supported Plotly.js too.
 describe("with real Plotly.js", () => {
@@ -96,6 +94,139 @@ describe("with real Plotly.js", () => {
 
     expect(onRelayout).toHaveBeenCalledWith({ showlegend: false });
     expect(onAfterPlot).toHaveBeenCalled();
+  });
+
+  test("a figure changed in the plot comes back through onUpdate, and is not drawn again", async () => {
+    const Plot = createPlotComponent(Plotly);
+    const [layout, setLayout] = createSignal<PlotlyLayout>({ ...SIZE, title: { text: "Zoom" } });
+    let stored: PlotlyLayout | undefined;
+    const onReact = vi.fn();
+    const onUpdate = vi.fn<(figure: PlotlyFigure) => void>();
+    let plot!: PlotlyHTMLElement;
+
+    render(() => (
+      <Plot
+        data={line(1, 2, 3)}
+        layout={layout()}
+        onInitialized={(_, element) => (plot = element)}
+        onReact={onReact}
+        // The figure kept in state, as an app that follows the user's zoom does.
+        onUpdate={(figure) => {
+          onUpdate(figure);
+          stored = figure.layout;
+          setLayout(figure.layout);
+        }}
+      />
+    ));
+    await waitFor(() => expect(plot).toBeDefined());
+
+    // What a zoom does.
+    await Plotly.relayout(plot, { "xaxis.range": [0, 1] });
+    await settled();
+
+    expect(onUpdate).toHaveBeenCalledTimes(1);
+    expect(onUpdate.mock.calls[0]![0].layout.xaxis?.range).toEqual([0, 1]);
+    expect(stored?.xaxis?.range).toEqual([0, 1]);
+    // The plot shows that figure already: it is not handed to Plotly again.
+    expect(onReact).not.toHaveBeenCalled();
+  });
+
+  test("a copy of the figure the plot holds, given back as props, is drawn once and no more", async () => {
+    const Plot = createPlotComponent(Plotly);
+    const [layout, setLayout] = createSignal<PlotlyLayout>({ ...SIZE, title: { text: "Zoom" } });
+    const onReact = vi.fn();
+    const onUpdate = vi.fn();
+    let plot!: PlotlyHTMLElement;
+
+    render(() => (
+      <Plot
+        data={line(1, 2, 3)}
+        layout={layout()}
+        onInitialized={(_, element) => (plot = element)}
+        onReact={onReact}
+        onUpdate={(figure) => {
+          onUpdate();
+          setLayout({ ...figure.layout });
+        }}
+      />
+    ));
+    await waitFor(() => expect(plot).toBeDefined());
+
+    await Plotly.relayout(plot, { "xaxis.range": [0, 1] });
+    // The copy says more than the layout passed before (the range, for one): it is drawn. The
+    // copy of that says the same, and there it ends.
+    await waitFor(() => expect(onReact).toHaveBeenCalledTimes(1));
+    // Time for more draws than one, were there any to come.
+    for (let turn = 0; turn < 10; turn++) await settled();
+
+    expect(onReact).toHaveBeenCalledTimes(1);
+    expect(onUpdate).toHaveBeenCalledTimes(2);
+    expect(xRange(plot)).toEqual([0, 1]);
+  });
+
+  test("an axis range from the props is relayouted, and the layout passed in stays untouched", async () => {
+    const Plot = createPlotComponent(Plotly);
+    const first: PlotlyLayout = { ...SIZE, title: { text: "Ranges" }, xaxis: { range: [0, 2] } };
+    const [layout, setLayout] = createSignal(first);
+    const onReact = vi.fn();
+    const onRelayout = vi.fn();
+    const onUpdate = vi.fn();
+    let plot!: PlotlyHTMLElement;
+
+    render(() => (
+      <Plot
+        data={line(1, 2, 3)}
+        layout={layout()}
+        onInitialized={(_, element) => (plot = element)}
+        onReact={onReact}
+        onRelayout={onRelayout}
+        onUpdate={onUpdate}
+      />
+    ));
+    await waitFor(() => expect(plot).toBeDefined());
+    expect(xRange(plot)).toEqual([0, 2]);
+
+    setLayout({ ...SIZE, title: { text: "Ranges" }, xaxis: { range: [0.5, 1.5] } });
+    await waitFor(() => expect(onUpdate).toHaveBeenCalledTimes(1));
+
+    expect(xRange(plot)).toEqual([0.5, 1.5]);
+    // Not a redraw, and not a relayout the app is told about: it asked for it.
+    expect(onReact).not.toHaveBeenCalled();
+    expect(onRelayout).not.toHaveBeenCalled();
+    // Plotly writes the type of an axis, and whether it ranges itself, into the layout it
+    // draws. That layout is its own.
+    expect(first).toStrictEqual({ ...SIZE, title: { text: "Ranges" }, xaxis: { range: [0, 2] } });
+
+    // Back to ranging itself when the range goes.
+    setLayout({ ...SIZE, title: { text: "Ranges" } });
+    await waitFor(() => expect(onUpdate).toHaveBeenCalledTimes(2));
+    expect(xRange(plot)).not.toEqual([0.5, 1.5]);
+    expect(onReact).not.toHaveBeenCalled();
+  });
+
+  test("the range the user zoomed to survives a change of data", async () => {
+    const Plot = createPlotComponent(Plotly);
+    const [data, setData] = createSignal(line(1, 2, 3));
+    const onUpdate = vi.fn();
+    let plot!: PlotlyHTMLElement;
+
+    render(() => (
+      <Plot
+        data={data()}
+        // A new object on every change, which says the same each time.
+        layout={{ ...SIZE, title: { text: `Zoom ${data().length * 0}` } }}
+        onInitialized={(_, element) => (plot = element)}
+        onUpdate={onUpdate}
+      />
+    ));
+    await waitFor(() => expect(plot).toBeDefined());
+
+    await Plotly.relayout(plot, { "xaxis.range": [0.5, 1.5] });
+    setData(line(3, 2, 1));
+    await waitFor(() => expect(onUpdate).toHaveBeenCalledTimes(2));
+
+    expect(traces(plot)).toHaveLength(1);
+    expect(xRange(plot)).toEqual([0.5, 1.5]);
   });
 
   test("onBeforePlot receives the arguments of the draw, in one array", async () => {
@@ -225,11 +356,11 @@ describe("with real Plotly.js", () => {
     expect(onUpdate.mock.calls[1]![0].frames).toEqual([]);
   });
 
-  test("resizes with its container", async () => {
+  test("Plotly resizes a responsive plot, and onResize reports it", async () => {
     const Plot = createPlotComponent(Plotly);
     const onInitialized = vi.fn();
     const onResize = vi.fn();
-    const onAutoSize = vi.fn();
+    const onUpdate = vi.fn();
     const onError = vi.fn();
 
     render(() => (
@@ -237,18 +368,18 @@ describe("with real Plotly.js", () => {
         data={line(1, 2)}
         onInitialized={onInitialized}
         onResize={onResize}
-        onAutoSize={onAutoSize}
+        onUpdate={onUpdate}
         onError={onError}
       />
     ));
     await waitFor(() => expect(onInitialized).toHaveBeenCalledTimes(1));
 
-    // The component's observer is the last one: from 4.2, Plotly observes a responsive plot too.
-    observers.at(-1)!.notify(640, 480);
+    // Where there is no ResizeObserver, as here, Plotly follows the window instead.
+    window.dispatchEvent(new Event("resize"));
 
-    expect(onResize).toHaveBeenCalledTimes(1);
-    // Plotly's resize is its own relayout with `autosize`, a moment later.
-    await waitFor(() => expect(onAutoSize).toHaveBeenCalled());
+    // Its resize is a relayout of its own, a moment later.
+    await waitFor(() => expect(onResize).toHaveBeenCalledTimes(1));
+    expect(onUpdate).not.toHaveBeenCalled();
     expect(onError).not.toHaveBeenCalled();
   });
 

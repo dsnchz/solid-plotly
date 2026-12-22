@@ -47,7 +47,7 @@ const IMPORTS: Readonly<Record<string, readonly string[]>> = {
 };
 /**
  * The dependency ranges the JSR registry publishes: an exact version, `^` or `~`. With any other
- * (`>=4.1.0`, `^4 || ^5`, `<5`) the upload is accepted and the publish then fails while the
+ * (`>=4.2.0`, `^4 || ^5`, `<5`) the upload is accepted and the publish then fails while the
  * registry generates the documentation ("Failed resolving 'npm:…'"). `*` is refused too.
  */
 const JSR_RANGE = /^(?:npm|jsr):(?:@[^/@]+\/)?[^/@]+@[~^]?\d+(?:\.\d+){0,2}(?:-[\w.]+)?(?:\/.*)?$/;

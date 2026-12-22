@@ -1,21 +1,11 @@
 import { tryCatch } from "@dschz/try-catch";
 import { render, waitFor } from "@solidjs/testing-library";
 import { createSignal, flush } from "solid-js";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 
 import { createPlotComponent, type PlotlyModule } from "../createPlotComponent";
 import type { PlotlyData, PlotlyFigure, PlotlyFrame, PlotlyLayout } from "../types";
-import { type Figure, figureOf, scatter, settled, setup, stubResizeObserver } from "./harness";
-
-let observers: ReturnType<typeof stubResizeObserver>;
-
-beforeEach(() => {
-  observers = stubResizeObserver();
-});
-
-afterEach(() => {
-  vi.unstubAllGlobals();
-});
+import { type Figure, figureOf, scatter, settled, setup, stubDisplay, stubFrames } from "./harness";
 
 describe("drawing", () => {
   test("draws once, into a connected container, with resizing on by default", async () => {
@@ -43,14 +33,25 @@ describe("drawing", () => {
     expect(connected).toEqual([true]);
 
     await waitFor(() => expect(onInitialized).toHaveBeenCalledTimes(1));
+    await settled();
     // Drawn once: no update follows the first draw.
     expect(Plotly.react).not.toHaveBeenCalled();
+    expect(Plotly.relayout).not.toHaveBeenCalled();
   });
 
-  test("passes layout and config through untouched when resizing is off", () => {
-    const { Plot, Plotly } = setup();
-    const layout: PlotlyLayout = { title: { text: "Custom" } };
+  test("gives Plotly a layout of its own, and leaves the one it was passed as it is", () => {
+    const { Plot, Plotly, drawn } = setup();
+    const layout: PlotlyLayout = {
+      title: { text: "Custom" },
+      xaxis: { range: [0, 1] },
+      shapes: [{ type: "line", x0: 1 }],
+    };
     const config = { displayModeBar: false };
+    // What Plotly does with a layout: it fills in what it works out, in place.
+    Plotly.newPlot.mockImplementationOnce(async (container, figure) => {
+      Object.assign(figure.layout.xaxis!, { type: "linear", autorange: false });
+      return drawn(container, figure);
+    });
 
     const { container } = render(() => (
       <Plot
@@ -69,7 +70,16 @@ describe("drawing", () => {
     expect(plot).toHaveClass("custom-class");
     // The style replaces the default one.
     expect(plot.style.cssText).toBe("width: 500px; height: 300px;");
-    expect(figureOf(Plotly.newPlot).layout).toBe(layout);
+
+    expect(layout).toStrictEqual({
+      title: { text: "Custom" },
+      xaxis: { range: [0, 1] },
+      shapes: [{ type: "line", x0: 1 }],
+    });
+    expect(figureOf(Plotly.newPlot).layout.title).toStrictEqual({ text: "Custom" });
+    expect(figureOf(Plotly.newPlot).layout.shapes).toStrictEqual([{ type: "line", x0: 1 }]);
+    // Without resizing, nothing is added to the layout or the config.
+    expect(figureOf(Plotly.newPlot).layout).not.toHaveProperty("autosize");
     expect(figureOf(Plotly.newPlot).config).toBe(config);
   });
 
@@ -105,7 +115,7 @@ describe("drawing", () => {
     expect(onInitialized.mock.calls[0]![0].frames).toEqual([frame("a")]);
 
     setFrames([frame("a"), frame("b")]);
-    flush();
+    await waitFor(() => expect(Plotly.react).toHaveBeenCalledTimes(1));
     expect(figureOf(Plotly.react).frames).toEqual([frame("a"), frame("b")]);
   });
 
@@ -134,7 +144,7 @@ describe("drawing", () => {
     await waitFor(() => expect(onInitialized).toHaveBeenCalled());
 
     setFrames(undefined);
-    flush();
+    await waitFor(() => expect(Plotly.react).toHaveBeenCalledTimes(1));
 
     // Handed no frames, Plotly keeps the ones it has; an empty list removes them.
     expect(figureOf(Plotly.react).frames).toEqual([]);
@@ -178,7 +188,7 @@ describe("updates", () => {
     // Two writes in one tick are one update.
     setData(scatter(1, 2));
     setTitle("Second");
-    flush();
+    await waitFor(() => expect(onUpdate).toHaveBeenCalledTimes(1));
 
     expect(Plotly.react).toHaveBeenCalledTimes(1);
     expect(Plotly.react.mock.calls[0]).toStrictEqual([
@@ -192,7 +202,6 @@ describe("updates", () => {
     ]);
     expect(Plotly.newPlot).toHaveBeenCalledTimes(1);
 
-    await waitFor(() => expect(onUpdate).toHaveBeenCalledTimes(1));
     const [figure, element] = onUpdate.mock.calls[0]!;
     expect(figure.data).toEqual(scatter(1, 2));
     expect(element).toBe(container.firstElementChild);
@@ -214,6 +223,7 @@ describe("updates", () => {
     flush();
     setData(scatter(3));
     flush();
+    await settled();
     // Plotly is not asked to update a plot it is still creating.
     expect(Plotly.react).not.toHaveBeenCalled();
 
@@ -223,25 +233,317 @@ describe("updates", () => {
     expect(figureOf(Plotly.react).data).toEqual(scatter(3));
   });
 
-  test("turning useResize off and on stops and restarts the resizing", async () => {
+  test("a layout that says what the last one said is not handed to Plotly again", async () => {
+    const { Plot, Plotly } = setup();
+    const [tick, setTick] = createSignal(0);
+    const [data, setData] = createSignal(scatter(1));
+    const onInitialized = vi.fn();
+    const onUpdate = vi.fn();
+
+    render(() => (
+      <Plot
+        data={data()}
+        // A new object whenever `tick` changes, which says the same every time.
+        layout={{ title: { text: "Sales" }, meta: { ticks: tick() * 0 }, shapes: [{ x0: 1 }] }}
+        onInitialized={onInitialized}
+        onUpdate={onUpdate}
+      />
+    ));
+    await waitFor(() => expect(onInitialized).toHaveBeenCalled());
+    const held = figureOf(Plotly.newPlot).layout;
+
+    setTick(1);
+    flush();
+    await settled();
+
+    expect(Plotly.react).not.toHaveBeenCalled();
+    expect(Plotly.relayout).not.toHaveBeenCalled();
+    expect(onUpdate).not.toHaveBeenCalled();
+
+    // A change elsewhere leaves the layout the plot holds in place, with whatever the user has
+    // done to the plot since.
+    setData(scatter(2));
+    await waitFor(() => expect(Plotly.react).toHaveBeenCalledTimes(1));
+    expect(figureOf(Plotly.react).layout).toBe(held);
+  });
+
+  test("the figure onUpdate hands out, given back as props, is not drawn again", async () => {
+    const { Plot, Plotly } = setup();
+    const [layout, setLayout] = createSignal<PlotlyLayout>({ title: { text: "Sales" } });
+    const onInitialized = vi.fn();
+    const onUpdate = vi.fn();
+
+    render(() => (
+      <Plot data={scatter(1)} layout={layout()} onInitialized={onInitialized} onUpdate={onUpdate} />
+    ));
+    await waitFor(() => expect(onInitialized).toHaveBeenCalled());
+
+    // The layout the plot holds: after a zoom it says more than the prop did.
+    const held = figureOf(Plotly.newPlot).layout;
+    held.xaxis = { range: [2, 3], autorange: false };
+    setLayout(held);
+    flush();
+    await settled();
+
+    expect(Plotly.react).not.toHaveBeenCalled();
+    expect(Plotly.relayout).not.toHaveBeenCalled();
+    expect(onUpdate).not.toHaveBeenCalled();
+  });
+
+  test("onUpdate reports the changes Plotly makes to the figure itself", async () => {
+    const { Plot, Plotly, emit } = setup();
+    const onInitialized = vi.fn();
+    const onUpdate = vi.fn();
+    const onResize = vi.fn();
+
+    const { container } = render(() => (
+      <Plot
+        data={scatter(1)}
+        onInitialized={onInitialized}
+        onUpdate={onUpdate}
+        onResize={onResize}
+      />
+    ));
+    await waitFor(() => expect(onInitialized).toHaveBeenCalled());
+
+    // A zoom or a pan, a legend click, an updatemenu button, an animation, a redraw.
+    emit("plotly_relayout", { "xaxis.range[0]": 1 });
+    for (const event of ["restyle", "update", "animated", "redraw"]) emit(`plotly_${event}`);
+    expect(onUpdate).toHaveBeenCalledTimes(5);
+    const [figure, element] = onUpdate.mock.calls[0]!;
+    expect(figure.data).toEqual(scatter(1));
+    expect(element).toBe(container.firstElementChild);
+
+    // Events that leave the figure as it is are not updates.
+    emit("plotly_hover");
+    emit("plotly_relayouting");
+    expect(onUpdate).toHaveBeenCalledTimes(5);
+    expect(onResize).not.toHaveBeenCalled();
+    expect(Plotly.react).not.toHaveBeenCalled();
+  });
+
+  test("turning useResize off and on takes autosize and responsive away and brings them back", async () => {
     const { Plot, Plotly } = setup();
     const [useResize, setUseResize] = createSignal(true);
     const onInitialized = vi.fn();
 
     render(() => <Plot data={scatter(1)} useResize={useResize()} onInitialized={onInitialized} />);
     await waitFor(() => expect(onInitialized).toHaveBeenCalled());
-    expect(observers).toHaveLength(1);
 
     setUseResize(false);
-    flush();
-    expect(observers[0]!.disconnect).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(Plotly.react).toHaveBeenCalledTimes(1));
     expect(figureOf(Plotly.react).layout).toStrictEqual({});
     expect(figureOf(Plotly.react).config).toStrictEqual({});
 
     setUseResize(true);
+    await waitFor(() => expect(Plotly.react).toHaveBeenCalledTimes(2));
+    expect(figureOf(Plotly.react, 1).layout).toStrictEqual({ autosize: true });
+    expect(figureOf(Plotly.react, 1).config).toStrictEqual({ responsive: true });
+  });
+});
+
+describe("axis ranges", () => {
+  const ranged = () => {
+    const harness = setup();
+    const [range, setRange] = createSignal<[number, number] | undefined>([0, 10]);
+    const [title, setTitle] = createSignal("Sales");
+    const [data, setData] = createSignal(scatter(1));
+    const handlers = {
+      onInitialized: vi.fn(),
+      onUpdate: vi.fn(),
+      onRelayout: vi.fn(),
+      onError: vi.fn(),
+    };
+    const Ranged = () => (
+      <harness.Plot
+        data={data()}
+        layout={{ title: { text: title() }, xaxis: { range: range(), showgrid: false } }}
+        {...handlers}
+      />
+    );
+    return { ...harness, ...handlers, Ranged, range, setRange, setTitle, setData };
+  };
+
+  test("a range that changes alone is a relayout of that range, not a redraw", async () => {
+    const { Ranged, Plotly, setRange, onInitialized, onUpdate, onRelayout } = ranged();
+    const next: [number, number] = [2, 8];
+
+    const { container } = render(() => <Ranged />);
+    await waitFor(() => expect(onInitialized).toHaveBeenCalled());
+
+    setRange(next);
+    await waitFor(() => expect(onUpdate).toHaveBeenCalledTimes(1));
+
+    expect(Plotly.relayout).toHaveBeenCalledTimes(1);
+    expect(Plotly.relayout.mock.calls[0]).toStrictEqual([
+      container.firstElementChild,
+      { "xaxis.range": [2, 8] },
+    ]);
+    // Plotly keeps the array it is given: it gets one of its own.
+    expect(Plotly.relayout.mock.calls[0]![1]["xaxis.range"]).not.toBe(next);
+    expect(Plotly.react).not.toHaveBeenCalled();
+    // The component's own relayout is no news from the plot.
+    expect(onRelayout).not.toHaveBeenCalled();
+  });
+
+  test("a relayout by the user reaches onRelayout, also after one of the component's own", async () => {
+    const { Ranged, emit, setRange, onInitialized, onUpdate, onRelayout } = ranged();
+
+    render(() => <Ranged />);
+    await waitFor(() => expect(onInitialized).toHaveBeenCalled());
+    setRange([2, 8]);
+    await waitFor(() => expect(onUpdate).toHaveBeenCalledTimes(1));
+
+    emit("plotly_relayout", { "xaxis.range[0]": 3 });
+
+    expect(onRelayout).toHaveBeenCalledWith({ "xaxis.range[0]": 3 });
+    expect(onUpdate).toHaveBeenCalledTimes(2);
+  });
+
+  test("a range that is taken away hands the axis back to autorange", async () => {
+    const { Ranged, Plotly, setRange, onInitialized } = ranged();
+
+    render(() => <Ranged />);
+    await waitFor(() => expect(onInitialized).toHaveBeenCalled());
+
+    setRange(undefined);
+    await waitFor(() => expect(Plotly.relayout).toHaveBeenCalledTimes(1));
+
+    expect(Plotly.relayout.mock.calls[0]![1]).toStrictEqual({ "xaxis.autorange": true });
+  });
+
+  test("a range that changes along with anything else is a redraw", async () => {
+    const { Ranged, Plotly, setRange, setTitle, setData, onInitialized } = ranged();
+
+    render(() => <Ranged />);
+    await waitFor(() => expect(onInitialized).toHaveBeenCalled());
+
+    setRange([1, 9]);
+    setTitle("Revenue");
+    await waitFor(() => expect(Plotly.react).toHaveBeenCalledTimes(1));
+    expect(figureOf(Plotly.react).layout).toStrictEqual({
+      title: { text: "Revenue" },
+      xaxis: { range: [1, 9], showgrid: false },
+      autosize: true,
+    });
+
+    setRange([2, 8]);
+    setData(scatter(2));
+    await waitFor(() => expect(Plotly.react).toHaveBeenCalledTimes(2));
+    expect(figureOf(Plotly.react, 1).layout.xaxis?.range).toEqual([2, 8]);
+
+    expect(Plotly.relayout).not.toHaveBeenCalled();
+  });
+
+  test("a relayout Plotly fails is reported, and the next change redraws", async () => {
+    const { Ranged, Plotly, setRange, onInitialized, onError, onUpdate } = ranged();
+    const error = new Error("Relayout failed");
+
+    render(() => <Ranged />);
+    await waitFor(() => expect(onInitialized).toHaveBeenCalled());
+
+    Plotly.relayout.mockRejectedValueOnce(error);
+    setRange([2, 8]);
+    await waitFor(() => expect(onError).toHaveBeenCalledWith(error));
+
+    // What the plot shows is anyone's guess now: the whole figure goes to Plotly.
+    setRange([3, 7]);
+    await waitFor(() => expect(onUpdate).toHaveBeenCalledTimes(1));
+    expect(Plotly.react).toHaveBeenCalledTimes(1);
+    expect(figureOf(Plotly.react).layout.xaxis?.range).toEqual([3, 7]);
+  });
+});
+
+describe("pacing", () => {
+  test("draws once per frame at most, the latest figure", async () => {
+    const frames = stubFrames();
+    const { Plot, Plotly } = setup();
+    const [data, setData] = createSignal(scatter(1));
+    const onInitialized = vi.fn();
+
+    render(() => <Plot data={data()} onInitialized={onInitialized} />);
+    await waitFor(() => expect(onInitialized).toHaveBeenCalled());
+    frames.next();
+
+    // The first change of a frame is drawn at once.
+    setData(scatter(2));
     flush();
-    expect(observers).toHaveLength(2);
-    expect(observers[1]!.observe).toHaveBeenCalledTimes(1);
+    expect(Plotly.react).toHaveBeenCalledTimes(1);
+    await settled();
+
+    // What follows in the same frame waits for the next one.
+    setData(scatter(3));
+    flush();
+    setData(scatter(4));
+    flush();
+    await settled();
+    expect(Plotly.react).toHaveBeenCalledTimes(1);
+
+    frames.next();
+    expect(Plotly.react).toHaveBeenCalledTimes(2);
+    expect(figureOf(Plotly.react, 1).data).toEqual(scatter(4));
+
+    // Nothing waits any more: no further draw comes with the frames.
+    await settled();
+    frames.next();
+    frames.next();
+    expect(Plotly.react).toHaveBeenCalledTimes(2);
+    expect(frames.requested).toBe(0);
+  });
+
+  test("draws nothing into a container that is not displayed, until it is", async () => {
+    const display = stubDisplay();
+    const { Plot, Plotly } = setup();
+    const [data, setData] = createSignal(scatter(1));
+    const onInitialized = vi.fn();
+
+    display.hide();
+    render(() => <Plot data={data()} onInitialized={onInitialized} />);
+    setData(scatter(2));
+    flush();
+    // An observer reports once when it starts, whatever it sees.
+    display.notify();
+    await settled();
+    expect(Plotly.newPlot).not.toHaveBeenCalled();
+
+    display.show();
+    // Not from inside the observer: Plotly starts one of its own when it draws, which a browser
+    // does not take well there.
+    expect(Plotly.newPlot).not.toHaveBeenCalled();
+    expect(display.watching).toBe(0);
+    await waitFor(() => expect(onInitialized).toHaveBeenCalled());
+    expect(Plotly.newPlot).toHaveBeenCalledTimes(1);
+    // What the props say by then.
+    expect(figureOf(Plotly.newPlot).data).toEqual(scatter(2));
+
+    // The same for a plot that is hidden later: it is brought up to date when it is shown.
+    display.hide();
+    setData(scatter(3));
+    flush();
+    setData(scatter(4));
+    flush();
+    await settled();
+    expect(Plotly.react).not.toHaveBeenCalled();
+
+    display.show();
+    await waitFor(() => expect(Plotly.react).toHaveBeenCalledTimes(1));
+    expect(figureOf(Plotly.react).data).toEqual(scatter(4));
+  });
+
+  test("a plot that unmounts while it waits to be displayed is never drawn", async () => {
+    const display = stubDisplay();
+    const { Plot, Plotly } = setup();
+
+    display.hide();
+    const { unmount } = render(() => <Plot data={scatter(1)} />);
+    expect(display.watching).toBe(2);
+    unmount();
+
+    expect(display.watching).toBe(0);
+    display.show();
+    await settled();
+    expect(Plotly.newPlot).not.toHaveBeenCalled();
+    expect(Plotly.purge).not.toHaveBeenCalled();
   });
 });
 
@@ -268,6 +570,29 @@ describe("events", () => {
     expect(emit("plotly_legendclick")).toEqual([false]);
     // A handler prop set to undefined listens to nothing.
     expect(emit("plotly_hover")).toEqual([]);
+  });
+
+  test("the events Plotly.js 4 added have handlers too", async () => {
+    const { Plot, emit } = setup();
+    const onWebGlContextLost = vi.fn();
+    const onLegendTitleDoubleClick = vi.fn(() => false);
+    const onInitialized = vi.fn();
+
+    render(() => (
+      <Plot
+        data={scatter(1)}
+        onWebGlContextLost={onWebGlContextLost}
+        onLegendTitleDoubleClick={onLegendTitleDoubleClick}
+        onTreemapClick={() => false}
+        onInitialized={onInitialized}
+      />
+    ));
+    await waitFor(() => expect(onInitialized).toHaveBeenCalled());
+
+    emit("plotly_webglcontextlost", { layer: "gl" });
+    expect(onWebGlContextLost).toHaveBeenCalledWith({ layer: "gl" });
+    expect(emit("plotly_legendtitledoubleclick")).toEqual([false]);
+    expect(emit("plotly_treemapclick")).toEqual([false]);
   });
 
   test("handlers that change after the plot is drawn are followed", async () => {
@@ -334,7 +659,7 @@ describe("events", () => {
       return drawn(container, figure);
     });
     setData(scatter(2));
-    flush();
+    await waitFor(() => expect(Plotly.react).toHaveBeenCalledTimes(1));
 
     // Plotly sets its listeners aside while it redraws: nothing is attached or detached now.
     setClick({});
@@ -374,7 +699,7 @@ describe("events", () => {
       return drawn(container, figure);
     });
     setData(scatter(2));
-    flush();
+    await waitFor(() => expect(Plotly.react).toHaveBeenCalledTimes(1));
     setClick({});
     flush();
 
@@ -386,48 +711,28 @@ describe("events", () => {
 });
 
 describe("resizing", () => {
-  test("resizes the plot when its container does, and reports it", async () => {
-    const { Plot, Plotly } = setup();
+  test("onResize reports the plot Plotly has resized to its container", async () => {
+    const { Plot, emit } = setup();
     const onResize = vi.fn();
+    const onUpdate = vi.fn();
     const onInitialized = vi.fn();
 
-    const { container } = render(() => (
-      <Plot data={scatter(1)} onResize={onResize} onInitialized={onInitialized} />
+    render(() => (
+      <Plot
+        data={scatter(1)}
+        onResize={onResize}
+        onUpdate={onUpdate}
+        onInitialized={onInitialized}
+      />
     ));
-    // Nothing is observed before there is a plot to resize.
-    expect(observers).toHaveLength(0);
     await waitFor(() => expect(onInitialized).toHaveBeenCalled());
 
-    expect(observers[0]!.observe).toHaveBeenCalledWith(container.firstElementChild);
+    // Plotly's resize is a relayout of its own, which asks for `autosize` and nothing else.
+    emit("plotly_relayout", { autosize: true });
 
-    observers[0]!.notify(640, 480);
-    expect(Plotly.Plots.resize).toHaveBeenCalledWith(container.firstElementChild);
     expect(onResize).toHaveBeenCalledTimes(1);
-  });
-
-  test("leaves a plot that is not displayed alone", async () => {
-    const { Plot, Plotly } = setup();
-    const onResize = vi.fn();
-    const onInitialized = vi.fn();
-
-    render(() => <Plot data={scatter(1)} onResize={onResize} onInitialized={onInitialized} />);
-    await waitFor(() => expect(onInitialized).toHaveBeenCalled());
-
-    // `display: none` on the plot or above it: its box is empty.
-    observers[0]!.notify(0, 0);
-
-    expect(Plotly.Plots.resize).not.toHaveBeenCalled();
-    expect(onResize).not.toHaveBeenCalled();
-  });
-
-  test("does not observe the container when useResize is off", async () => {
-    const { Plot } = setup();
-    const onInitialized = vi.fn();
-
-    render(() => <Plot data={scatter(1)} useResize={false} onInitialized={onInitialized} />);
-    await waitFor(() => expect(onInitialized).toHaveBeenCalled());
-
-    expect(observers).toHaveLength(0);
+    // The figure is what it was.
+    expect(onUpdate).not.toHaveBeenCalled();
   });
 });
 
@@ -488,70 +793,10 @@ describe("errors with onError", () => {
     expect(Plotly.newPlot).toHaveBeenCalledTimes(1);
     expect(Plotly.purge).not.toHaveBeenCalled();
   });
-
-  test("a failed resize is reported", async () => {
-    const { Plot, Plotly } = setup();
-    const error = new Error("Resize failed");
-    const onError = vi.fn();
-    const onInitialized = vi.fn();
-
-    render(() => <Plot data={scatter(1)} onError={onError} onInitialized={onInitialized} />);
-    await waitFor(() => expect(onInitialized).toHaveBeenCalled());
-
-    Plotly.Plots.resize.mockRejectedValueOnce(error);
-    observers[0]!.notify(640, 480);
-
-    await waitFor(() => expect(onError).toHaveBeenCalledWith(error));
-  });
-
-  test("a resize Plotly throws out of is reported like one it rejects", async () => {
-    const { Plot, Plotly } = setup();
-    const error = new Error("Resize threw");
-    const onError = vi.fn();
-    const onInitialized = vi.fn();
-
-    render(() => <Plot data={scatter(1)} onError={onError} onInitialized={onInitialized} />);
-    await waitFor(() => expect(onInitialized).toHaveBeenCalled());
-
-    Plotly.Plots.resize.mockImplementationOnce(() => {
-      throw error;
-    });
-    observers[0]!.notify(640, 480);
-
-    await waitFor(() => expect(onError).toHaveBeenCalledWith(error));
-  });
-
-  test("a resize that fails after resizing was turned off is not reported", async () => {
-    const { Plot, Plotly } = setup();
-    const resizing = Promise.withResolvers<undefined>();
-    const [useResize, setUseResize] = createSignal(true);
-    const onError = vi.fn();
-    const onInitialized = vi.fn();
-
-    render(() => (
-      <Plot
-        data={scatter(1)}
-        useResize={useResize()}
-        onError={onError}
-        onInitialized={onInitialized}
-      />
-    ));
-    await waitFor(() => expect(onInitialized).toHaveBeenCalled());
-
-    Plotly.Plots.resize.mockImplementationOnce(() => resizing.promise);
-    observers[0]!.notify(640, 480);
-    setUseResize(false);
-    flush();
-
-    resizing.reject(new Error("Resize failed"));
-    await settled();
-
-    expect(onError).not.toHaveBeenCalled();
-  });
 });
 
 describe("unmounting", () => {
-  test("reports the figure, then purges the plot and stops resizing", async () => {
+  test("reports the figure, then purges the plot", async () => {
     const { Plot, Plotly, listenerCount } = setup();
     const onInitialized = vi.fn();
     const purged: (PlotlyData[] | "purge")[] = [];
@@ -574,7 +819,6 @@ describe("unmounting", () => {
     // onPurge sees the figure Plotly is about to throw away.
     expect(purged).toEqual([scatter(1, 2), "purge"]);
     expect(Plotly.purge).toHaveBeenCalledWith(plot);
-    expect(observers[0]!.disconnect).toHaveBeenCalledTimes(1);
   });
 
   test("before the first draw has finished: the container is purged, and nothing is reported", async () => {
@@ -600,7 +844,6 @@ describe("unmounting", () => {
 
     expect(onInitialized).not.toHaveBeenCalled();
     expect(onError).not.toHaveBeenCalled();
-    expect(observers).toHaveLength(0);
   });
 
   test("an update that finishes after the unmount is not reported", async () => {
@@ -618,13 +861,30 @@ describe("unmounting", () => {
 
     Plotly.react.mockImplementationOnce(() => update.promise as ReturnType<typeof Plotly.react>);
     setData(scatter(2));
-    flush();
+    await waitFor(() => expect(Plotly.react).toHaveBeenCalledTimes(1));
     unmount();
 
     update.resolve(plot);
     await settled();
 
     expect(onUpdate).not.toHaveBeenCalled();
+  });
+
+  test("a figure that waits for the next frame is not drawn after the unmount", async () => {
+    const frames = stubFrames();
+    const { Plot, Plotly } = setup();
+    const [data, setData] = createSignal(scatter(1));
+    const onInitialized = vi.fn();
+
+    const { unmount } = render(() => <Plot data={data()} onInitialized={onInitialized} />);
+    await waitFor(() => expect(onInitialized).toHaveBeenCalled());
+
+    setData(scatter(2));
+    flush();
+    unmount();
+
+    expect(frames.requested).toBe(0);
+    expect(Plotly.react).not.toHaveBeenCalled();
   });
 
   test("an onPurge that throws does not keep Plotly from purging the plot", async () => {
@@ -666,7 +926,6 @@ describe("unmounting", () => {
     await settled();
 
     expect(onInitialized).not.toHaveBeenCalled();
-    expect(observers).toHaveLength(0);
   });
 });
 
@@ -731,12 +990,24 @@ describe("loading Plotly on demand", () => {
     await waitFor(() => expect(onError).toHaveBeenCalledWith(error));
 
     setData(scatter(2));
-    flush();
-    expect(loader).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(loader).toHaveBeenCalledTimes(2));
 
     requests[1]!.resolve({ default: Plotly });
     await waitFor(() => expect(Plotly.newPlot).toHaveBeenCalledTimes(1));
     expect(figureOf(Plotly.newPlot).data).toEqual(scatter(2));
+  });
+
+  test("a plot that is not displayed does not ask for Plotly", async () => {
+    const display = stubDisplay();
+    const { Plot, loader } = lazy();
+
+    display.hide();
+    render(() => <Plot data={scatter(1)} />);
+    await settled();
+    expect(loader).not.toHaveBeenCalled();
+
+    display.show();
+    await waitFor(() => expect(loader).toHaveBeenCalledTimes(1));
   });
 
   test("unmounting while Plotly loads draws nothing", async () => {

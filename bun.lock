@@ -40,7 +40,7 @@
       },
       "peerDependencies": {
         "@solidjs/web": "^2.0.0",
-        "plotly.js-dist-min": "^4.1.0",
+        "plotly.js-dist-min": "^4.2.0",
         "solid-js": "^2.0.0",
       },
     },

@@ -1,6 +1,6 @@
 import type { JSX } from "@solidjs/web";
 import { createMemo, createSignal, flush } from "solid-js";
-import { type Mock, vi } from "vitest";
+import { type Mock, onTestFinished, vi } from "vitest";
 
 import { createPlotComponent } from "../createPlotComponent";
 import type { PlotlyData, PlotlyFrame, PlotlyLayout } from "../types";
@@ -30,12 +30,15 @@ const toPlotElement = (container: HTMLElement, listeners: Map<string, Set<Listen
 /**
  * A Plot component over a fake Plotly that behaves as the real one does where the component can
  * tell: `newPlot` and `react` answer asynchronously with the container, carrying the figure and
- * an emitter, and `purge` strips both off again.
+ * an emitter; `relayout` emits its event before it answers; `purge` strips everything off again.
  */
 export const setup = () => {
   const listeners = new Map<string, Set<Listener>>();
   /** Whether the container was in the document for each `newPlot` call. */
   const connected: boolean[] = [];
+
+  const emit = (event: string, payload?: unknown) =>
+    [...(listeners.get(event) ?? [])].map((listener) => listener(payload));
 
   const drawn = (container: HTMLElement, figure: Figure) =>
     Object.assign(toPlotElement(container, listeners), {
@@ -50,8 +53,11 @@ export const setup = () => {
       return drawn(container, figure);
     }),
     react: vi.fn(async (container: HTMLElement, figure: Figure) => drawn(container, figure)),
+    relayout: vi.fn(async (container: HTMLElement, update: Record<string, unknown>) => {
+      emit("plotly_relayout", update);
+      return container;
+    }),
     purge: vi.fn((_container: HTMLElement) => listeners.clear()),
-    Plots: { resize: vi.fn(async (_container: HTMLElement) => {}) },
   };
 
   return {
@@ -61,8 +67,7 @@ export const setup = () => {
     drawn,
     connected,
     /** Fires a Plotly event; answers with what each listener returned. */
-    emit: (event: string, payload?: unknown) =>
-      [...(listeners.get(event) ?? [])].map((listener) => listener(payload)),
+    emit,
     listenerCount: (event: string) => listeners.get(event)?.size ?? 0,
   };
 };
@@ -73,28 +78,80 @@ export const figureOf = (
   call = 0,
 ) => mock.mock.calls[call]![1];
 
-/** A fake `ResizeObserver`, installed for the test, whose notifications the test sends by hand. */
-export const stubResizeObserver = () => {
-  const observers: FakeResizeObserver[] = [];
+/** Animation frames that come when the test says so, for this test. */
+export const stubFrames = () => {
+  const requested = new Map<number, FrameRequestCallback>();
+  let handles = 0;
 
-  class FakeResizeObserver {
-    readonly observe = vi.fn();
-    readonly disconnect = vi.fn();
-    readonly unobserve = vi.fn();
+  vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+    requested.set(++handles, callback);
+    return handles;
+  });
+  vi.stubGlobal("cancelAnimationFrame", (handle: number) => requested.delete(handle));
 
-    constructor(private readonly callback: ResizeObserverCallback) {
-      observers.push(this);
+  return {
+    /** How many frames have been asked for and not come yet. */
+    get requested() {
+      return requested.size;
+    },
+    /** The next frame comes. */
+    next: () => {
+      const callbacks = [...requested.values()];
+      requested.clear();
+      for (const callback of callbacks) callback(performance.now());
+    },
+  };
+};
+
+/**
+ * Elements that are displayed or not as the test says, for this test, with the observers a
+ * browser tells about it. (jsdom lays nothing out, and has none of the three.)
+ */
+export const stubDisplay = () => {
+  let displayed = true;
+  const watching = new Set<Observer>();
+
+  class Observer {
+    constructor(readonly notify: () => void) {}
+
+    observe() {
+      watching.add(this);
     }
 
-    /** The observed element now has this box. */
-    notify(width: number, height: number) {
-      const entry = { contentRect: { width, height } } as ResizeObserverEntry;
-      this.callback([entry], this);
+    disconnect() {
+      watching.delete(this);
     }
   }
 
-  vi.stubGlobal("ResizeObserver", FakeResizeObserver);
-  return observers;
+  vi.stubGlobal("ResizeObserver", Observer);
+  vi.stubGlobal("IntersectionObserver", Observer);
+  Object.defineProperty(Element.prototype, "checkVisibility", {
+    configurable: true,
+    value: () => displayed,
+  });
+  onTestFinished(() => {
+    Reflect.deleteProperty(Element.prototype, "checkVisibility");
+  });
+
+  /** What an observer does when it starts, and whenever the box it watches changes. */
+  const notify = () => {
+    for (const observer of [...watching]) observer.notify();
+  };
+
+  return {
+    /** How many observers are waiting for an element to be displayed. */
+    get watching() {
+      return watching.size;
+    },
+    notify,
+    hide: () => {
+      displayed = false;
+    },
+    show: () => {
+      displayed = true;
+      notify();
+    },
+  };
 };
 
 /** Lets everything that is already settled run its course: promise chains of any length. */
