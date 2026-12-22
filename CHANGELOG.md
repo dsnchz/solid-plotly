@@ -1,5 +1,11 @@
 # @dschz/solid-plotly
 
+## 1.0.2
+
+### Patch Changes
+
+- 1e020a6: The package ships an `llms.txt` agent cheatsheet on npm and JSR: a dense summary of the API, its conventions and the names that are not part of it.
+
 ## 1.0.1
 
 ### Patch Changes
