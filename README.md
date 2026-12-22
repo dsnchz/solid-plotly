@@ -151,8 +151,7 @@ Props are tracked one by one. A change updates the plot in place; it is never cr
 - A plot that is not displayed (`display: none` on it or above it, a closed `<details>`) is not drawn, the first time or later: Plotly.js measures the container and the text it draws, and neither has a size there. It is drawn, with the props as they are by then, when it is displayed. `onInitialized` and `onUpdate` are called then.
 - A page in a background tab gets no animation frames: after one draw, what follows waits until the tab is back.
 
-> [!TIP]
-> For a plot whose data changes often, set `layout.transition: { duration: 0 }`. Plotly.js then redraws the traces through its transition path, without rebuilding the rest of the plot, which made data updates 5 to 45% cheaper in our measurements (most with markers: 78 → 43 ms for 5 traces of 2,000 points). Plotly.js emits its transition events for such an update (`onTransitioning`, `onTransitioned`).
+> **Tip:** For a plot whose data changes often, set `layout.transition: { duration: 0 }`. Plotly.js then redraws the traces through its transition path, without rebuilding the rest of the plot, which made data updates 5 to 45% cheaper in our measurements (most with markers: 78 → 43 ms for 5 traces of 2,000 points). Plotly.js emits its transition events for such an update (`onTransitioning`, `onTransitioned`).
 
 ### Following what the user does to the plot
 
@@ -408,6 +407,7 @@ import type { PlotMouseEvent, PlotSelectionEvent } from "plotly.js-dist-min";
 - The factory's module needs `relayout` and no longer `Plots.resize`. Every Plotly.js bundle has both.
 - Unmounting before the first draw has finished purges the container; 0.1 left the plot behind.
 - Prop changes reach the plot on the next microtask, as all writes do in Solid 2.0. In tests, call `flush()` after setting a signal before asserting on the plot.
+- Tests with fake timers: they fake `requestAnimationFrame` too, so the frame after a draw never comes on its own, and every change after the first draw waits for it. Advance the timers by a frame to have it drawn (`vi.advanceTimersToNextFrame()` in Vitest).
 
 **Types**
 

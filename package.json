@@ -47,13 +47,14 @@
   "author": "Daniel Sanchez <dsanc89@pm.me>",
   "repository": {
     "type": "git",
-    "url": "https://github.com/dsnchz/solid-plotly.git"
+    "url": "git+https://github.com/dsnchz/solid-plotly.git"
   },
   "files": [
     "dist",
     "!dist/jsr"
   ],
   "type": "module",
+  "sideEffects": false,
   "main": "./dist/index.js",
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -80,8 +81,6 @@
     "lint:fix": "eslint . --fix",
     "pkg:changeset": "changeset",
     "pkg:version": "changeset version && node scripts/sync-jsr-version.mjs && oxfmt jsr.json CHANGELOG.md",
-    "pkg:publish": "bun run build && changeset publish",
-    "pkg:publish:jsr": "bun run build && bunx jsr publish",
     "serve": "vite preview",
     "start": "vite",
     "start:server": "bun run server/index.ts",
