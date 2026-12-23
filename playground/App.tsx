@@ -1,6 +1,6 @@
-import { createRouter } from "@solidjs/router";
+import { createRouter, useLocation } from "@solidjs/router";
 import type { JSX } from "@solidjs/web";
-import { Errored, type ParentProps } from "solid-js";
+import { Errored, lazy, Loading, type ParentProps, Show } from "solid-js";
 
 import { Navbar } from "./Navbar";
 import { AnimationExample } from "./pages/AnimationExample";
@@ -9,10 +9,15 @@ import { BasicExample } from "./pages/BasicExample";
 import { ErrorPage } from "./pages/Error";
 import { EventsExample } from "./pages/EventsExample";
 import { FactoryExample } from "./pages/FactoryExample";
-import { Home } from "./pages/Home";
 import { InteractiveExample } from "./pages/InteractiveExample";
 import { NotFound } from "./pages/NotFound";
 import { ResponsiveExample } from "./pages/ResponsiveExample";
+
+// The earthquakes come with ten years of data: the examples do without it.
+const Quakes = lazy(() => import("./quakes/Quakes").then(({ Quakes }) => ({ default: Quakes })));
+
+/** "/solid-plotly" on GitHub Pages, "" in development. */
+const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 
 type Page = {
   readonly path: string;
@@ -20,7 +25,7 @@ type Page = {
 };
 
 const PAGES: readonly Page[] = [
-  { path: "/", component: Home },
+  { path: "/", component: () => <Quakes /> },
   { path: "/basic", component: BasicExample },
   { path: "/factory", component: FactoryExample },
   { path: "/interactive", component: InteractiveExample },
@@ -31,20 +36,24 @@ const PAGES: readonly Page[] = [
   { path: "*404", component: NotFound },
 ];
 
-const Router = createRouter({
-  // "/solid-plotly" on GitHub Pages, "" in dev
-  base: import.meta.env.BASE_URL.replace(/\/$/, ""),
-  routes: [...PAGES],
-});
+const Router = createRouter({ base: BASE, routes: [...PAGES] });
 
-const RootLayout = (props: ParentProps) => (
-  <div class="h-screen w-screen flex">
-    <div class="w-64 h-full shrink-0 overflow-auto">
-      <Navbar />
-    </div>
-    <main class="flex-1 overflow-auto bg-gray-50">{props.children}</main>
-  </div>
-);
+/** The first page fills the window; the examples sit beside the navbar. */
+const RootLayout = (props: ParentProps) => {
+  const location = useLocation();
+  return (
+    <Loading>
+      <Show when={location.pathname.replace(/\/$/, "") !== BASE} fallback={<>{props.children}</>}>
+        <div class="h-screen w-screen flex">
+          <div class="w-64 h-full shrink-0 overflow-auto">
+            <Navbar />
+          </div>
+          <main class="flex-1 overflow-auto bg-gray-50">{props.children}</main>
+        </div>
+      </Show>
+    </Loading>
+  );
+};
 
 export const App = () => {
   return (

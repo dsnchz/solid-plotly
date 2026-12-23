@@ -1,0 +1,369 @@
+/* Seismograph paper: warm off-white, ink, and one red. */
+.quakes {
+  --paper: #f4efe5;
+  --card: #fbf8f2;
+  --ink: #1f1b16;
+  --quiet: #7a7164;
+  --rule: #d8cfbf;
+  --red: #c2321f;
+  --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+
+  min-height: 100vh;
+  padding: 28px clamp(16px, 3vw, 40px) 40px;
+  background:
+    repeating-linear-gradient(0deg, transparent 0 23px, rgb(194 50 31 / 0.05) 23px 24px),
+    var(--paper);
+  color: var(--ink);
+  font:
+    15px/1.5 ui-sans-serif,
+    system-ui,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+.quakes a {
+  color: inherit;
+  text-decoration-color: var(--red);
+  text-underline-offset: 3px;
+}
+
+.quakes code {
+  font:
+    0.9em ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
+}
+
+.quakes button {
+  font: inherit;
+  cursor: pointer;
+}
+
+.quakes .intro {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px 40px;
+  justify-content: space-between;
+  align-items: flex-end;
+  padding-bottom: 20px;
+  border-bottom: 2px solid var(--ink);
+}
+
+.quakes .intro > div {
+  max-width: 760px;
+}
+
+.quakes .kicker {
+  margin: 0;
+  color: var(--red);
+  font:
+    600 13px/1 ui-monospace,
+    Menlo,
+    monospace;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.quakes h1 {
+  margin: 8px 0 10px;
+  font: 600 clamp(30px, 4.4vw, 52px) / 1.05 var(--serif);
+  letter-spacing: -0.01em;
+}
+
+.quakes .intro p:not(.kicker) {
+  margin: 0;
+  color: #4a4238;
+  font-size: 16px;
+}
+
+.quakes nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+
+.quakes nav a {
+  padding: 8px 14px;
+  border: 1px solid var(--ink);
+  border-radius: 3px;
+  text-decoration: none;
+}
+
+.quakes nav a.primary {
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.quakes .install {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 8px 12px;
+  border: 1px dashed var(--quiet);
+  border-radius: 3px;
+  background: var(--card);
+  color: var(--ink);
+}
+
+.quakes .install span {
+  color: var(--red);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.quakes .controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+  justify-content: space-between;
+  align-items: center;
+  padding: 16px 0;
+}
+
+.quakes .areas,
+.quakes .tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.quakes .chip,
+.quakes .toggle button {
+  padding: 5px 12px;
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.quakes .chip:hover,
+.quakes .toggle button:hover {
+  border-color: var(--ink);
+}
+
+.quakes .chip[aria-pressed="true"],
+.quakes .toggle button[aria-pressed="true"] {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.quakes .toggle {
+  display: flex;
+}
+
+.quakes .toggle button:first-child {
+  border-radius: 999px 0 0 999px;
+}
+
+.quakes .toggle button:last-child {
+  margin-left: -1px;
+  border-radius: 0 999px 999px 0;
+}
+
+.quakes .slider {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 13px;
+}
+
+.quakes .slider input {
+  width: 120px;
+  accent-color: var(--red);
+}
+
+.quakes .play {
+  padding: 6px 14px;
+  border: 0;
+  border-radius: 3px;
+  background: var(--red);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.quakes .link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--red);
+  font-size: 13px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.quakes .link:disabled {
+  color: var(--quiet);
+  cursor: default;
+}
+
+.quakes .stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  border-top: 1px solid var(--rule);
+  border-bottom: 1px solid var(--rule);
+}
+
+.quakes .stats > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px 16px 12px 0;
+}
+
+.quakes .stats > div + div {
+  padding-left: 16px;
+  border-left: 1px solid var(--rule);
+}
+
+.quakes .stats b {
+  font: 600 26px/1.1 var(--serif);
+}
+
+.quakes .stats span {
+  color: var(--quiet);
+  font-size: 12.5px;
+}
+
+.quakes .stats .calls b {
+  color: var(--red);
+}
+
+.quakes .board {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 16px;
+  margin-top: 18px;
+}
+
+.quakes .panel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  margin: 0;
+  padding: 12px 14px 10px;
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  background: var(--card);
+  box-shadow: 0 1px 0 rgb(31 27 22 / 0.04);
+}
+
+.quakes figcaption {
+  font: 600 17px/1.3 var(--serif);
+}
+
+.quakes figcaption small {
+  margin-left: 6px;
+  color: var(--quiet);
+  font:
+    12px ui-sans-serif,
+    system-ui,
+    sans-serif;
+}
+
+.quakes .frame,
+.quakes .live-plot {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+.quakes .globe,
+.quakes .slab {
+  grid-column: span 6;
+  height: min(640px, 72vh);
+}
+
+.quakes .timeline {
+  grid-column: span 12;
+  height: 230px;
+}
+
+.quakes .magnitudes,
+.quakes .depths,
+.quakes .live {
+  grid-column: span 4;
+  height: 300px;
+}
+
+.quakes .live-status {
+  display: flex;
+  gap: 10px;
+  margin: 2px 0 0;
+  color: var(--quiet);
+  font-size: 12.5px;
+}
+
+.quakes .live-error {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: flex-start;
+  margin: auto 0;
+  color: var(--red);
+}
+
+.quakes .live-error button {
+  padding: 5px 12px;
+  border: 1px solid var(--red);
+  border-radius: 3px;
+  background: none;
+  color: var(--red);
+}
+
+.quakes .chapter {
+  max-width: 900px;
+  margin: 48px 0 0;
+}
+
+.quakes .chapter h2 {
+  margin: 0 0 8px;
+  font: 600 28px/1.2 var(--serif);
+}
+
+.quakes pre {
+  overflow: auto;
+  padding: 16px 18px;
+  border-left: 3px solid var(--red);
+  background: var(--card);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.quakes .more {
+  color: var(--quiet);
+  font-size: 14px;
+}
+
+.quakes footer {
+  margin-top: 40px;
+  padding-top: 12px;
+  border-top: 1px solid var(--rule);
+  color: var(--quiet);
+  font-size: 12.5px;
+}
+
+@media (max-width: 960px) {
+  .quakes .globe,
+  .quakes .slab,
+  .quakes .magnitudes,
+  .quakes .depths,
+  .quakes .live {
+    grid-column: span 12;
+  }
+
+  .quakes .globe,
+  .quakes .slab {
+    height: min(520px, 80vw);
+  }
+}
+
+.quakes .fill {
+  width: 100%;
+  height: 100%;
+}

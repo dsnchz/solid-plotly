@@ -4,6 +4,13 @@ import { render } from "@solidjs/web";
 
 import { App } from "./App";
 
+// Solid's diagnostics, for Playwright to read (`captureBrowserArtifact`). Imported dynamically so
+// that the production build leaves them out.
+if (import.meta.env.DEV) {
+  const { installDiagnosticsBridge } = await import("@solidjs/diagnostics/browser");
+  installDiagnosticsBridge();
+}
+
 const root = document.getElementById("root");
 
 if (import.meta.env.DEV && !(root instanceof HTMLElement)) {

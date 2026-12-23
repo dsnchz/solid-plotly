@@ -15,7 +15,9 @@
 
 > 📊 SolidJS wrapper for [Plotly.js](https://plotly.com/javascript/): a reactive `<Plot>` component over the Plotly.js bundle of your choice.
 
-**[Open the live playground →](https://dsnchz.github.io/solid-plotly/)**
+[![Ten years of earthquakes in five linked plots, made with solid-plotly](https://raw.githubusercontent.com/dsnchz/solid-plotly/HEAD/assets/solid-plotly-playground.jpg)](https://dsnchz.github.io/solid-plotly/)
+
+**[Try it live](https://dsnchz.github.io/solid-plotly/)**
 
 Building with an AI agent? The package ships an [`llms.txt`](./llms.txt) cheatsheet (`node_modules/@dschz/solid-plotly/llms.txt`): a dense summary of the API, its conventions and the names that are not part of it.
 
